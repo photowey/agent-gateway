@@ -1,0 +1,25 @@
+# Local upstream credentials and runtime logs
+config.json
+config.json.*.tmp
+web-auth.json
+web-auth.json.*.tmp
+*.log
+
+.DS_Store
+
+### npm files ###
+node_modules/
+coverage/
+*.tgz
+
+/src/**/*.js
+/scripts/**/*.js
+/test/**/*.js
+/test-support/**/*.js
+/public/assets/admin.css
+/public/assets/admin.mjs
+/public/assets/dashboard.mjs
+
+### Temp files ###
+.tmp/
+.codex/

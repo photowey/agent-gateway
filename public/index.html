@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" data-i18n-content="dashboardDescription">
+  <title data-i18n="dashboardTitle">Agent Gateway</title>
+  <link rel="icon" href="/assets/logo.svg" type="image/svg+xml">
+  <link rel="preload" as="font" type="font/woff2" crossorigin href="/assets/geist-latin.woff2">
+  <script>try { document.documentElement.dataset.theme = localStorage.getItem('gateway-theme') || 'light'; } catch {}</script>
+  <link rel="stylesheet" href="/assets/dashboard.css">
+  <link rel="stylesheet" href="/assets/admin.css">
+  <script type="module" src="/assets/dashboard.mjs"></script>
+  <script type="module" src="/assets/admin.mjs"></script>
+</head>
+<body>
+  <a class="skip" href="#main" data-i18n="skip"></a>
+  <div class="dashboard-shell">
+    <header class="topbar">
+      <div class="container bar">
+        <button id="navToggle" class="ghost icon-button" type="button" aria-controls="workspaceNav" aria-expanded="false" data-i18n-label="toggleWorkspaceNav">
+          <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#menu"/></svg>
+        </button>
+        <div class="breadcrumb">
+          <span data-i18n="workspace"></span>
+          <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#chevron-down"/></svg>
+          <strong id="breadcrumbPage" data-i18n="overview"></strong>
+        </div>
+        <span id="online" role="status" class="status"><span class="dot"></span><span id="onlineText" data-i18n="connecting"></span></span>
+        <div class="tools">
+          <button id="guideButton" class="ghost" data-i18n-label="guide"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#book"/></svg><span data-i18n="guide"></span></button>
+          <span class="separator"></span>
+          <div id="language-root"></div>
+          <button id="theme" class="icon-button ghost" data-i18n-label="darkTheme"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#moon"/></svg></button>
+          <div id="account-root"></div>
+        </div>
+      </div>
+    </header>
+
+    <aside class="sidebar" id="workspaceNav">
+      <div class="brand"><img src="/assets/logo.svg" alt="" width="32" height="32">Agent Gateway</div>
+      <div id="agent-root"></div>
+      <nav class="workspace-nav" data-i18n-label="workspace">
+        <div class="nav-label" data-i18n="workspace"></div>
+        <a href="#/overview" data-page="overview" aria-current="page"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#layout-grid"/></svg><span data-i18n="overview"></span></a>
+        <a href="#/upstreams" data-page="upstreams"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#server"/></svg><span data-i18n="stations"></span></a>
+        <a href="#/settings" data-page="settings"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#adjustments-horizontal"/></svg><span data-i18n="gatewaySettings"></span></a>
+        <a href="#/logs" data-page="logs"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#terminal-2"/></svg><span data-i18n="requestLogs"></span></a>
+      </nav>
+    </aside>
+
+    <main class="container" id="main" tabindex="-1">
+      <div class="page-heading">
+        <h1 id="pageTitle" data-i18n="overview"></h1>
+        <div class="stats-range" id="statsRange" data-view="overview" role="group" data-i18n-label="statsRange">
+          <button type="button" data-range="1h" aria-pressed="false" data-i18n="statsLastHour"></button>
+          <button type="button" data-range="24h" aria-pressed="true" data-i18n="statsLastDay"></button>
+        </div>
+        <div class="actions page-actions" data-view="upstreams" hidden>
+          <button id="refresh" data-i18n-label="refresh" data-i18n-title="refresh"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#refresh"/></svg><span data-i18n="refresh"></span></button>
+          <button class="primary" id="btnAdd"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#plus"/></svg><span data-i18n="addStation"></span></button>
+        </div>
+        <span id="saveState" class="muted" role="status" data-view="settings" data-i18n="autosave" hidden></span>
+        <div class="actions log-actions" data-view="logs" hidden>
+          <span id="refreshState" class="muted" data-i18n="logRefresh"></span>
+          <button class="ghost icon-button" id="pauseLogs" data-i18n-label="pauseLogs" data-i18n-title="pauseLogs"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#player-pause"/></svg></button>
+          <button class="ghost icon-button" id="copyLogs" data-i18n-label="copyLogs" data-i18n-title="copyLogs"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#copy"/></svg></button>
+          <button class="ghost icon-button" id="expandLogs" data-i18n-label="expandLogs" data-i18n-title="expandLogs"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#maximize"/></svg></button>
+        </div>
+      </div>
+      <div class="notice" id="notice" role="alert" hidden></div>
+
+      <section class="overview" id="requestOverview" data-view="overview" aria-labelledby="pageTitle">
+        <dl class="request-metrics">
+          <div class="panel metric">
+            <dt><span data-i18n="statsCompleted"></span><span class="metric-icon"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#activity"/></svg></span></dt>
+            <dd class="metric-value" id="statsTotal"></dd>
+            <dd class="metric-note" id="statsErrors" hidden></dd>
+          </div>
+          <div class="panel metric">
+            <dt><span data-i18n="statsSuccessRate"></span><span class="metric-icon success"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#circle-check"/></svg></span></dt>
+            <dd class="metric-value" id="statsSuccess"></dd>
+            <dd class="metric-note" data-i18n="statsSuccessDefinition"></dd>
+          </div>
+          <div class="panel metric">
+            <dt><span data-i18n="statsFirstByte"></span><span class="metric-icon"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#bolt"/></svg></span></dt>
+            <dd class="metric-value" id="statsFirstByte"></dd>
+          </div>
+          <div class="panel metric">
+            <dt><span data-i18n="statsDuration"></span><span class="metric-icon"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#clock"/></svg></span></dt>
+            <dd class="metric-value" id="statsDuration"></dd>
+          </div>
+        </dl>
+        <p class="stats-status muted" id="statsStatus" role="status" hidden></p>
+        <div class="statistics-grid">
+          <section class="panel traffic-panel" aria-labelledby="statsTrafficTitle">
+            <div class="traffic-heading">
+              <div>
+                <h2 id="statsTrafficTitle" data-i18n="statsTrend"></h2>
+                <p class="muted" id="statsInterval"></p>
+              </div>
+              <div class="traffic-legend">
+                <span><i></i><span data-i18n="statsOtherResponses"></span></span>
+                <span><i></i><span data-i18n="statsHttpErrors"></span></span>
+              </div>
+            </div>
+            <div class="traffic-chart">
+              <div class="traffic-ticks" id="statsTicks" aria-hidden="true"></div>
+              <div class="traffic-plot">
+                <ul class="traffic-buckets" id="statsBuckets" role="list" aria-labelledby="statsTrafficTitle"></ul>
+                <p class="traffic-empty muted" id="statsTrendEmpty" hidden></p>
+              </div>
+              <div class="traffic-times" id="statsTimes" aria-hidden="true"></div>
+            </div>
+            <a class="overview-link" href="#/logs" data-i18n="statsViewLogs"></a>
+          </section>
+          <section class="panel traffic-panel" aria-labelledby="statsUpstreamsTitle">
+            <h2 id="statsUpstreamsTitle" data-i18n="statsUpstreamTraffic"></h2>
+            <p class="muted traffic-caption" data-i18n="statsTopUpstreams"></p>
+            <ol class="traffic-upstreams" id="statsUpstreams"></ol>
+            <p class="rank-empty muted" id="statsUpstreamsEmpty" hidden data-i18n="statsNoUpstreamTraffic"></p>
+            <a class="overview-link" href="#/upstreams" data-i18n="statsViewUpstreams"></a>
+          </section>
+        </div>
+        <dl class="panel gateway-details">
+          <div>
+            <dt data-i18n="gatewayAddress"></dt>
+            <dd><button id="copyUrl" class="endpoint" data-i18n-title="copyUrl" data-i18n-label="copyUrl">
+              <code id="gatewayUrl"></code><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#copy"/></svg>
+            </button></dd>
+          </div>
+          <div><dt data-i18n="activeUpstream"></dt><dd id="summaryActive"></dd></div>
+          <div><dt data-i18n="enabledUpstreams"></dt><dd id="summaryEnabled"></dd></div>
+          <div><dt data-i18n="routingMode"></dt><dd id="summaryMode"></dd></div>
+        </dl>
+        <p class="muted stats-scope" id="statsScope" data-i18n="statsScope"></p>
+      </section>
+
+      <div class="workspace">
+        <section class="panel stations" aria-labelledby="pageTitle" data-view="upstreams" hidden>
+          <div class="panel-head">
+            <span id="count" class="count" hidden></span>
+            <label class="search"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#search"/></svg>
+              <input id="search" type="search" data-i18n-label="searchStations" data-i18n-placeholder="searchPlaceholder" autocomplete="off">
+              <kbd>/</kbd>
+            </label>
+          </div>
+          <div class="loading" id="loading" role="status" data-i18n-label="loadingStations">
+            <span></span><span></span><span></span><span></span>
+          </div>
+          <table id="stationTable" hidden>
+            <thead>
+              <tr><th data-i18n="nameAndAddress"></th><th data-i18n="status"></th><th data-i18n="failures"></th><th data-i18n="timeout"></th><th data-i18n="actions"></th></tr>
+            </thead>
+            <tbody id="upstreams"></tbody>
+          </table>
+          <div id="empty" class="empty" hidden>
+            <div class="empty-mark" id="emptyMark"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#server"/></svg></div>
+            <h3 id="emptyTitle"></h3>
+            <p id="emptyDetail"></p>
+            <button id="emptyAction"></button>
+          </div>
+        </section>
+
+        <section class="panel settings" aria-labelledby="pageTitle" data-view="settings" hidden>
+          <fieldset id="preferences" disabled>
+            <div class="group">
+              <div id="modeLabel" class="field-label" data-i18n="routingMode"></div>
+              <div class="segmented" id="selMode" role="radiogroup" aria-labelledby="modeLabel">
+                <label><input type="radio" name="mode" value="manual"><span><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#click"/></svg><span data-i18n="manual"></span></span></label>
+                <label><input type="radio" name="mode" value="auto"><span><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#arrows-shuffle"/></svg><span data-i18n="auto"></span></span></label>
+              </div>
+              <p id="modeHint" class="hint"></p>
+              <label class="switch-line" id="failoverLine">
+                <span data-i18n="automaticFailover"></span>
+                <input type="checkbox" role="switch" id="swFailover" aria-describedby="modeHint">
+              </label>
+            </div>
+            <div class="group">
+              <label class="switch-line">
+                <span><span data-i18n="stableCacheKey"></span><code>prompt_cache_key</code></span>
+                <input type="checkbox" role="switch" id="swCacheKey" data-i18n-label="stableCacheKey">
+              </label>
+              <label class="switch-line">
+                <span><span data-i18n="cacheBreakpoint"></span><code>prompt_cache_breakpoint</code></span>
+                <input type="checkbox" role="switch" id="swBreakpoint" data-i18n-label="cacheBreakpoint">
+              </label>
+            </div>
+            <div class="group">
+              <label class="field-label" for="inpTestModel" data-i18n="testModel"></label>
+              <div class="input-with-icon">
+                <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#box"/></svg>
+                <input type="text" id="inpTestModel" placeholder="gpt-4o-mini" autocomplete="off" spellcheck="false">
+              </div>
+            </div>
+            <div class="group">
+              <label class="field-label" for="inpLogLimit" data-i18n="logRetention"></label>
+              <input type="number" id="inpLogLimit" min="1" max="5000" step="1" value="1000" required>
+            </div>
+          </fieldset>
+        </section>
+
+        <section class="panel logs" id="logPanel" aria-labelledby="pageTitle" data-view="logs" hidden>
+          <div id="log" tabindex="0" data-i18n-label="recentLogs"></div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <div class="menu" id="stationMenu" role="group" data-i18n-label="stationActions" hidden>
+    <div class="menu-info"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#key"/></svg><code id="maskedKey"></code></div>
+    <button data-item="edit"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#pencil"/></svg><span data-i18n="editStation"></span></button>
+    <button data-item="enabled"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#power"/></svg><span id="toggleLabel"></span></button>
+    <button data-item="delete" class="danger-text"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#trash"/></svg><span data-i18n="deleteStation"></span></button>
+  </div>
+
+  <dialog id="modal" aria-labelledby="modalTitle">
+    <div class="dialog-head">
+      <h2 id="modalTitle"></h2>
+      <button class="ghost icon-button" data-i18n-label="close" data-close><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#x"/></svg></button>
+    </div>
+    <form id="form">
+      <label class="field-label"><span data-i18n="name"></span><input type="text" id="fName" data-i18n-placeholder="namePlaceholder" required autofocus></label>
+      <label class="field-label">Base URL<input type="url" id="fBase" placeholder="https://api.example.com/v1" required spellcheck="false">
+        <small data-i18n="baseUrlHint"></small>
+      </label>
+      <div>
+        <label for="fKey" class="field-label">API Key</label>
+        <div class="password"><input type="password" id="fKey" placeholder="sk-..." autocomplete="off" spellcheck="false">
+          <button class="ghost icon-button" id="showKey" type="button" data-i18n-label="showKey"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#eye"/></svg></button>
+        </div>
+        <small id="keyHint" data-i18n="keyStorageHint"></small>
+      </div>
+      <label class="field-label"><span data-i18n="timeoutMs"></span><input type="number" id="fTimeout" min="1" max="2147483647" required></label>
+      <label class="switch-line"><span data-i18n="enableStation"></span><input type="checkbox" role="switch" id="fEnabled"></label>
+      <div id="formError" role="alert" class="notice" hidden></div>
+      <div class="dialog-actions">
+        <button type="button" id="btnCancel" data-close data-i18n="cancel"></button>
+        <button type="submit" id="btnSave" class="primary" data-i18n="save"></button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="confirmDelete" aria-labelledby="removeTitle" aria-describedby="removeDetail">
+    <h2 id="removeTitle" data-i18n="confirmDeleteTitle"></h2>
+    <p id="removeDetail"></p>
+    <div class="dialog-actions">
+      <button data-close autofocus data-i18n="cancel"></button><button class="destructive" id="deleteButton" data-i18n="confirmDelete"></button>
+    </div>
+  </dialog>
+
+  <dialog id="guide" aria-labelledby="guideTitle">
+    <div class="dialog-head"><h2 id="guideTitle" data-i18n="connectCodex"></h2>
+      <button class="ghost icon-button" data-i18n-label="close" data-close><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#x"/></svg></button>
+    </div>
+    <p data-i18n="connectStep"></p>
+    <div class="snippet"><code id="toml"></code><button id="copyToml" data-i18n-label="copyConfig" class="ghost icon-button"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#copy"/></svg></button></div>
+    <p data-i18n="connectStart"></p>
+    <p data-i18n="guideWarning"></p>
+    <div class="dialog-actions"><button data-close class="primary" data-i18n="gotIt"></button></div>
+  </dialog>
+  <dialog id="errorDetail" aria-labelledby="errorTitle">
+    <h2 id="errorTitle"></h2><p id="errorMessage"></p>
+    <div class="dialog-actions"><button data-close data-i18n="close"></button></div>
+  </dialog>
+  <div id="toast" role="status" hidden></div>
+</body>
+</html>

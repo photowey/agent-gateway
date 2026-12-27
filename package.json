@@ -1,0 +1,60 @@
+{
+  "name": "@happycoding-ai/agent-gateway",
+  "version": "0.1.0",
+  "description": "Agent Gateway 轻量级本地多上游网关，支持 Windows、Linux 和 macOS",
+  "type": "commonjs",
+  "main": "src/app.js",
+  "bin": {
+    "agent-gateway": "./scripts/gateway-cli.js",
+    "aga": "./scripts/gateway-cli.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/photowey/agent-gateway.git"
+  },
+  "license": "Apache-2.0",
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "start:background": "node scripts/gateway-cli.js start",
+    "hook:install": "node scripts/gateway-cli.js install-hook",
+    "hook:uninstall": "node scripts/gateway-cli.js install-hook uninstall",
+    "autostart:install": "node scripts/gateway-cli.js autostart install",
+    "autostart:uninstall": "node scripts/gateway-cli.js autostart uninstall",
+    "autostart:status": "node scripts/gateway-cli.js autostart status",
+    "build": "esbuild tools/build.ts --platform=node --format=cjs --target=node22 --outfile=.tmp/build.js && node .tmp/build.js && tailwindcss -i ./web/admin.css -o ./public/assets/admin.css --minify",
+    "check": "tsc --noEmit",
+    "prepack": "npm run build",
+    "pretest": "npm run build",
+    "test": "node --test \"test/*.test.js\""
+  },
+  "files": [
+    "src/**/*.js",
+    "scripts/**/*.js",
+    "scripts/**/*.sh",
+    "scripts/**/*.cmd",
+    "scripts/**/*.ps1",
+    "public/",
+    "README.zh_CN.md"
+  ],
+  "devDependencies": {
+    "@tailwindcss/cli": "4.3.5",
+    "@types/node": "22.20.8",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "class-variance-authority": "0.7.1",
+    "clsx": "2.1.1",
+    "esbuild": "0.28.2",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "tailwind-merge": "3.7.3",
+    "tailwindcss": "4.3.5",
+    "typescript": "7.1.2"
+  }
+}

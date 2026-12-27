@@ -1,0 +1,95 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { once } from 'node:events';
+import { createGateway, HOST } from '../src/app';
+
+async function listen(t, home: string) {
+  const server = createGateway({ home });
+  server.listen(0, HOST);
+  await once(server, 'listening');
+  t.after(() => new Promise(resolve => {
+    server.close(resolve);
+    server.closeAllConnections();
+  }));
+  const address = server.address();
+  assert.ok(address && typeof address !== 'string');
+  return 'http://' + HOST + ':' + address.port;
+}
+
+function send(base: string, endpoint: string, body: object, cookie?: string, method = 'POST') {
+  return fetch(base + endpoint, {
+    method, headers: { 'content-type': 'application/json', ...(cookie ? { cookie } : {}) },
+    body: JSON.stringify(body),
+  });
+}
+
+test('Web login protects management and password changes revoke sessions', async t => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-gateway-auth-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true, maxRetries: 5 }));
+  const base = await listen(t, home);
+  assert.match(await (await fetch(base)).text(), /id="login-root"/);
+  assert.equal((await fetch(base + '/api/config')).status, 401);
+  assert.equal((await fetch(base + '/api/agents')).status, 401);
+  assert.equal((await fetch(base + '/api/stats')).status, 401);
+  assert.equal((await send(base, '/api/settings', { mode: 'manual' })).status, 401);
+  assert.equal((await fetch(base + '/healthz')).status, 200);
+  assert.equal((await fetch(base + '/v1/models')).status, 503);
+  assert.deepEqual(await (await fetch(base + '/api/auth/session')).json(), {
+    authenticated: false, defaultCredentials: true,
+  });
+  const rejectedLogin = await send(base, '/api/auth/login', { username: 'admin', password: 'wrong' });
+  assert.equal(rejectedLogin.status, 401);
+  assert.deepEqual(await rejectedLogin.json(), {
+    error: { code: 'invalidCredentials', message: '用户名或密码不正确' },
+  });
+  const login = await send(base, '/api/auth/login', { username: 'admin', password: 'admin' });
+  assert.equal(login.status, 200);
+  const setCookie = login.headers.get('set-cookie');
+  assert.ok(setCookie);
+  assert.match(setCookie, /HttpOnly/i);
+  assert.match(setCookie, /SameSite=Strict/i);
+  const cookie = setCookie.split(';')[0];
+  const headers = { cookie };
+  assert.equal((await fetch(base + '/api/config', { headers })).status, 200);
+  const agents = await fetch(base + '/api/agents', { headers });
+  assert.equal(agents.status, 200);
+  assert.deepEqual(await agents.json(), {
+    current: 'codex',
+    agents: [{ id: 'codex', name: 'Codex', dashboard: '/' }],
+  });
+  assert.match(await (await fetch(base, { headers })).text(), /id="stationTable"/);
+  const rejectedSetting = await send(base, '/api/settings', { auto_failover: 1 }, cookie);
+  assert.equal(rejectedSetting.status, 400);
+  assert.deepEqual(await rejectedSetting.json(), {
+    error: { code: 'expectedBoolean', field: 'auto_failover', message: 'auto_failover 必须是布尔值' },
+  });
+  assert.equal((await send(base, '/api/auth/password', {
+    currentPassword: 'wrong', newPassword: 'new-gateway-password',
+  }, cookie, 'PUT')).status, 403);
+  assert.equal((await send(base, '/api/auth/password', {
+    currentPassword: 'admin', newPassword: 'new-gateway-password',
+  }, cookie, 'PUT')).status, 200);
+  assert.equal((await fetch(base + '/api/config', { headers })).status, 401);
+  assert.equal((await fetch(base + '/api/auth/session').then(res => res.json())).defaultCredentials, false);
+  assert.doesNotMatch(fs.readFileSync(path.join(home, 'web-auth.json'), 'utf8'), /new-gateway-password/);
+
+  const reopened = await listen(t, home);
+  assert.equal((await send(reopened, '/api/auth/login', { username: 'admin', password: 'admin' })).status, 401);
+  const changedLogin = await send(reopened, '/api/auth/login', { username: 'admin', password: 'new-gateway-password' });
+  assert.equal(changedLogin.status, 200);
+  const changedHeader = changedLogin.headers.get('set-cookie');
+  assert.ok(changedHeader);
+  const changedCookie = changedHeader.split(';')[0];
+  assert.equal((await send(reopened, '/api/auth/logout', {}, changedCookie)).status, 200);
+  assert.equal((await fetch(reopened + '/api/config', { headers: { cookie: changedCookie } })).status, 401);
+});
+
+test('The agent selection accepts Codex and rejects unsupported agents', t => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-gateway-adapter-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  assert.ok(createGateway({ home, agent: 'codex' }));
+  assert.throws(() => createGateway({ home, agent: 'other' }), /Unsupported agent/);
+});

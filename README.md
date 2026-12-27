@@ -2,18 +2,18 @@
 
 **English** | [简体中文](README.zh_CN.md)
 
-Agent Gateway is a lightweight local gateway for multiple upstreams. It currently supports Codex. On Windows, Linux, and macOS, you can add, test, and switch upstreams in your browser. The gateway listens only on `127.0.0.1`. It requires Node.js 22 or later and has no npm dependencies.
+Agent Gateway is a lightweight local gateway for Codex. Add, test, and switch upstreams from the dashboard. It listens on `127.0.0.1` and runs on Linux, macOS, and Windows with Node.js 22.13.0 or later. The installed package has no runtime npm dependencies.
 
 ## Getting started
 
-Once the package is published, install it to use either `agent-gateway` or its short alias `aga`. Run the command directly to serve in the foreground or use `aga start` to run in the background.
+Install from npm. The package provides both `agent-gateway` and `aga`.
 
 ```sh
 npm install -g @happycoding-ai/agent-gateway
 aga
 ```
 
-To run from source, install the development dependencies and build first.
+To run from a source checkout, install the development dependencies and build first.
 
 ```sh
 npm ci
@@ -21,24 +21,25 @@ npm run build
 npm start
 ```
 
-Open the [dashboard](http://127.0.0.1:8899) and sign in with the prefilled `admin/admin` credentials. Use the language menu in the top-right corner to switch between Simplified Chinese and English. Your browser remembers the selection. Change the password in Account settings. It protects the web dashboard and management API. Codex continues to use the same proxy connection. The left sidebar shows the current Agent and links to Overview, Upstreams, Gateway settings, and Request logs. The Agent menu lists the adapters available on this gateway. Codex is the supported adapter. In Upstreams, add a station and set it as active. Set `base_url` for the provider that Codex currently uses to the local URL below, then open a new Codex session. After that, you can switch upstreams from the dashboard.
+1. Open the [dashboard](http://127.0.0.1:8899). The dashboard prefills `admin/admin` while the default password is in use. Change it in **Account settings**. This password protects the dashboard and management API. The gateway sends the configured API key upstream when proxying Codex requests.
+2. In **Upstreams**, add the provider's base URL and API key, then choose **Set active**.
+3. In `~/.codex/config.toml` (typically `%USERPROFILE%\.codex\config.toml` on Windows), set the active provider's `base_url` and open a new Codex session.
 
 ```toml
-# Set this in the section for your active provider in ~/.codex/config.toml.
 base_url = "http://127.0.0.1:8899/v1"
 ```
 
-On Windows, the Codex configuration is usually at `%USERPROFILE%\.codex\config.toml`. The gateway has its own runtime directory separate from the Codex client configuration.
+Once Codex is connected, switch upstreams from the dashboard. The language menu switches between Simplified Chinese and English and remembers your choice.
 
 ### Request statistics
 
-Overview shows completed requests, the share of HTTP 2xx responses, and average time to first byte and total duration. Use the 1-hour and 24-hour views to see traffic over time and which upstreams handled it.
+**Overview** shows completed requests, the share of HTTP 2xx responses, and average time to response headers and completion. Switch between 1-hour and 24-hour views to see traffic by upstream.
 
 The dashboard counts final upstream HTTP responses recorded in the retained logs. Retries count once, under the upstream that returned the final response. Connection failures and interrupted responses do not contribute to these statistics.
 
 ## Node.js project structure
 
-The CLI, server, and web frontend use TypeScript. The build produces Node.js entry points and static web assets. The installed package has no runtime npm dependencies.
+The CLI, server, and web frontend use TypeScript. The build produces Node.js entry points and static web assets.
 
 | Command | Purpose |
 | --- | --- |
@@ -68,33 +69,33 @@ test/                  Unit and integration tests
 
 Start with the [HTTP entry point](src/http/router.ts) to trace a request. `/api/*` goes to the [management API](src/api/handler.ts). `/v1/*` and `/responses` go to the [proxy](src/proxy/handler.ts). See [routing.ts](src/proxy/routing.ts) for upstream order, [request-body.ts](src/agents/codex/request-body.ts) for cache enrichment, and [response.ts](src/proxy/response.ts) for SSE and token counts.
 
-Other Node.js programs and tests can create independent instances through the package entry point. The caller starts listening and sets the runtime directory with `home`. It can also supply a `configPath` and a `writeLog` function.
+With the npm package installed as a project dependency, give `createGateway` a runtime directory and start the returned HTTP server. The optional `dbPath` sets a custom SQLite path, `configPath` selects a legacy JSON file for the initial import, and `writeLog` receives log lines.
 
 ```js
-const { createGateway, HOST } = require('.');
-const { resolveEnvironment } = require('./src/config/environment');
+const { homedir } = require('node:os');
+const { join } = require('node:path');
+const { createGateway, HOST } = require('@happycoding-ai/agent-gateway');
 
-const env = resolveEnvironment();
 const server = createGateway({
-  home: env.AGENT_GATEWAY_CODEX_HOME,
-  configPath: env.AGENT_GATEWAY_CODEX_CONFIG,
+  home: join(homedir(), '.agent-gateway', 'codex-example'),
 });
-server.listen(Number(env.AGENT_GATEWAY_CODEX_PORT), HOST);
+server.listen(8900, HOST);
 // Call server.close() when finished.
 ```
 
 ## Runtime directory and environment variables
 
-All entry points use the same path rules in [environment.ts](src/config/environment.ts). You can keep the source anywhere. Default runtime paths are relative to the user's home directory.
+The CLI and startup scripts use the path rules in [environment.ts](src/config/environment.ts). The default runtime directory is `~/.agent-gateway/codex/`.
 
 | Environment variable | Default | Purpose |
 | --- | --- | --- |
 | `AGENT_GATEWAY_HOME` | `~/.agent-gateway` | Root directory for all gateways |
 | `AGENT_GATEWAY_CODEX_HOME` | `$AGENT_GATEWAY_HOME/codex` | Codex gateway runtime directory |
-| `AGENT_GATEWAY_CODEX_CONFIG` | `$AGENT_GATEWAY_CODEX_HOME/config.json` | Full path to the configuration file |
+| `AGENT_GATEWAY_CODEX_DB` | `$AGENT_GATEWAY_CODEX_HOME/app.db` | SQLite database path |
+| `AGENT_GATEWAY_CODEX_CONFIG` | `$AGENT_GATEWAY_CODEX_HOME/config.json` | Legacy configuration to import on first startup |
 | `AGENT_GATEWAY_CODEX_PORT` | `8899` | Local listening port |
 
-When you set only the root directory, the Codex runtime directory follows it. An explicit Codex runtime directory takes precedence over the derived path. An explicit configuration path changes only the location of the configuration file. Absolute paths and `~/` are supported. Relative paths resolve from the directory where you run the command.
+When you set only the root directory, the Codex runtime directory follows it. Set a different database path for each independent gateway instance that shares a runtime directory. Absolute paths and `~/` are supported. Relative paths resolve from the directory where you run the command.
 
 | Platform | Default runtime directory |
 | --- | --- |
@@ -105,8 +106,8 @@ When you set only the root directory, the Codex runtime directory follows it. An
 ```text
 ~/.agent-gateway/
 └── codex/
-    ├── config.json       Created when you first save settings or add an upstream
-    ├── web-auth.json     Salted password hash, created when you change the password
+    ├── app.db            Settings, upstreams, encrypted API keys, and salted Web password hash
+    ├── keys.db           Master key used to decrypt the upstream API keys
     ├── index.html        Optional custom dashboard
     └── logs/
         ├── gateway.log       Startup and request logs
@@ -114,11 +115,17 @@ When you set only the root directory, the Codex runtime directory follows it. An
         └── gateway.err.log   Process error log
 ```
 
-### Upgrading from an earlier version
+### SQLite files and upgrades
 
-When upgrading, stop the gateway and migrate `~/.gateway/codex/` to `~/.agent-gateway/codex/`. If the destination exists, check the configuration and logs in both directories first. Register any existing hook or login service again to update its saved absolute paths. You can also point `AGENT_GATEWAY_CODEX_CONFIG` to an existing file.
+The npm install hook generates a random 32-byte master key. If install scripts are skipped, the first startup generates it. Reinstalls and restarts reuse it. The key database sits beside the settings database. It is named `keys.db` for `app.db`, or `<filename>.keys.db` for another filename.
 
-To change both the root directory and port, set these variables in a new terminal.
+On Linux and macOS, new database files have owner-only permissions. Keep `keys.db` private and back it up separately from `app.db`. Anyone with both files can decrypt the upstream API keys. If the key database for existing credentials is missing or mismatched, startup fails.
+
+For a JSON upgrade, stop the old process. If you used `~/.gateway/codex/`, copy the legacy files you want to import to `~/.agent-gateway/codex/` before starting the new version. The first startup imports `config.json` and `web-auth.json` in one transaction, preserving the active upstream, upstream order, and password. The original files stay available for recovery. Keep any legacy `config.json` with plaintext keys private. Subsequent starts load settings from `app.db`.
+
+### Running on a different port
+
+For a source checkout, set the runtime root and port before starting the gateway. With an installed package, use `aga start` in place of the script.
 
 ```bash
 # Linux / macOS
@@ -145,19 +152,19 @@ After changing the port, update the port in the Codex `base_url` too. The gatewa
 
 ## Background operation and automatic startup
 
-**Start on demand with Codex.** Run `npm run hook:install` once. When Codex starts a session, it runs the SessionStart command in `~/.codex/hooks.json`. To open the dashboard ahead of time, run `npm run start:background` to start a background process.
+**Start on demand with Codex.** Run `aga hook install` after installing the npm package, or `npm run hook:install` from source. When Codex starts a session, it runs the SessionStart command in `~/.codex/hooks.json`. Use `aga start` or `npm run start:background` to start the gateway ahead of time.
 
-**Start at login.** Run `npm run autostart:install`. The installer registers a service for the current user on your platform and saves the absolute paths to Node.js and the server entry point, along with the four settings above. If the port is free, it starts the service immediately. If a standalone gateway is already running, it stays up and the service can take over at the next login.
+**Start at login.** Run `aga autostart install` or `npm run autostart:install`. The installer registers a service for the current user and saves the Node.js and server paths, runtime paths, and port. If the port is free, it starts the service immediately. If a standalone gateway is running, the service can take over at the next login.
 
 | Platform | Login startup mechanism |
 | --- | --- |
 | Linux | The systemd user service `agent-gateway.service` requires a user bus. It defaults to `~/.config/systemd/user/` and observes `XDG_CONFIG_HOME`. To run before login, enable lingering for the user separately |
 | Windows | Windows PowerShell and the ScheduledTasks module register the current user's logon task, `AgentGateway-<user SID>` |
-| macOS | The user LaunchAgent `com.codex.agent-gateway`. The existing `./scripts/install-macos.sh` and `./scripts/install-macos.sh uninstall` commands still work |
+| macOS | The user LaunchAgent `com.codex.gateway`. The source checkout also provides `./scripts/install-macos.sh` and `./scripts/install-macos.sh uninstall` |
 
-Run `npm run autostart:status` to see hook registration, login startup status, and whether the gateway responds. Both methods can share a port. The hook and background start script probe the local `/healthz` endpoint first. They return if the gateway is already running and report an error if another application occupies the port. When the port is free, they try an enabled service on the same port first, then fall back to a standalone background process if the service is unavailable.
+Run `aga autostart status` or `npm run autostart:status` to check the hook, login startup, and the local port. The hook and background start command reuse a gateway that already responds on that port. On a free port they try the enabled login service for that port, then start their own process if needed. A port occupied by another application causes an error.
 
-Run `npm run autostart:uninstall` to disable login startup. With the hook still installed, new Codex sessions can start the gateway on demand. Run `npm run hook:uninstall` to remove session startup. Other hooks and any running standalone gateway are preserved.
+Remove login startup with `aga autostart uninstall` or `npm run autostart:uninstall`. Remove the Codex hook with `aga hook uninstall` or `npm run hook:uninstall`. Each registration can be managed independently.
 
 | Action | Linux / macOS | Windows PowerShell |
 | --- | --- | --- |
@@ -172,15 +179,16 @@ The `install-hook` and `install-autostart` scripts install by default. Append `u
 
 - **Upstream URLs** follow the provider's version prefix. For a client request to `/v1/responses?x=1`, an upstream of `https://example.com/v1` receives `/v1/responses?x=1`, and `https://example.com` receives `/responses?x=1`. The proxy also accepts `/responses` directly.
 - **Manual mode** uses only the enabled active upstream. If you disable or delete it, select another upstream to avoid a 503 response.
-- **Automatic mode** tries the active upstream first, then other enabled upstreams in list order. With automatic failover disabled, it tries only the first choice. With failover enabled, it moves to the next upstream after a connection failure, a timeout before the first byte, or HTTP 5xx. The gateway relays the final upstream's HTTP error or returns 502 if every connection fails. Automatic switching requires a complete, successful fallback response.
+- **Automatic mode** tries the active upstream first, followed by other enabled upstreams in list order. With failover enabled, it moves to the next upstream after a connection failure, a timeout before response headers, or HTTP 5xx. Without failover it tries only the first choice. The gateway forwards the final HTTP error if one is received and returns 502 if the final attempt fails to get a response. A fallback becomes active after a complete, successful response, provided the routing settings are still current.
 - **Retries** can send the same request to multiple upstreams. Use manual mode to restrict requests to one upstream. Once the gateway starts relaying a response, the request is never replayed, including when SSE is interrupted. Client cancellation aborts the upstream request.
 - **Cache enrichment** applies only to JSON objects sent to `POST /v1/responses` or `POST /responses`. By default the gateway adds a stable `prompt_cache_key` and preserves any supplied key. Breakpoint injection is disabled by default. When enabled, it applies only to requests with `5.6` in the model name. If an enriched request receives 400 or 422, the gateway retries once on the same upstream with the original body. Compressed requests and file uploads are forwarded as received.
-- **Streaming** preserves the original bytes and follows the client's read speed. Logs include the time until response headers arrive, total duration, and token counts when available. Logs record only a short hash of the cache key and omit instruction text. The dashboard refreshes every three seconds and shows the latest 1,000 entries by default. Set retention from 1 to 5,000 in Gateway settings. When the gateway writes its own log files, it rotates them at the entry limit or before exceeding 16 MiB and keeps the previous file. Upstream HTTP error details are logged up to 64 KiB, with known credentials redacted.
+- **Streaming** preserves the original bytes and follows the client's read speed. Completion logs include time to response headers, total duration, and token counts when available.
+- **Logs** keep 1,000 entries by default. Set retention from 1 to 5,000 in **Gateway settings**. The dashboard polls every three seconds. The gateway rotates its request log at the entry limit or before it exceeds 16 MiB and keeps one previous file. Request summaries use a short cache-key hash. Upstream HTTP error logs include up to 64 KiB of an uncompressed response body with recognized credentials redacted.
 - **Size and timeout limits** are 50 MiB for proxy request bodies and 1 MiB for management request bodies. The default upstream timeout is 600000 milliseconds. It applies to the total wait for response headers and then to idle time.
 
-## Example configuration
+## Legacy configuration example
 
-Use the dashboard to maintain configuration. Stop the gateway before editing the file manually. If it reads invalid JSON, the process exits with an error to protect the original file.
+Use the dashboard to change live settings. This JSON format is accepted for a first import into a new database.
 
 ```json
 {
@@ -204,18 +212,25 @@ Use the dashboard to maintain configuration. Stop the gateway before editing the
 }
 ```
 
-**The local configuration stores keys in plaintext.** Keep configuration files and logs private. The management API returns masked keys. Leave the key field blank when editing to preserve the current key. The gateway is designed for local use. Keep the port off the public internet because the gateway lacks remote user authentication.
+`/api/config` returns masked keys. In the edit dialog, select the eye icon to reveal the saved key. Leave the field blank to keep it.
 
 ## Local endpoints
+
+`/healthz`, the login endpoint, and the session check are available before signing in. The remaining management endpoints require a local dashboard session.
 
 | Method and path | Purpose |
 | --- | --- |
 | `GET /healthz` | Check whether the gateway responds without contacting an upstream |
+| `GET /api/auth/session` | Check session and default-password status |
+| `POST /api/auth/login` | Sign in and set a session cookie |
+| `PUT /api/auth/password` | Change the Web password and revoke existing sessions |
+| `POST /api/auth/logout` | End the current dashboard session |
 | `GET /api/agents` | Read the active Agent and its dashboard destination |
 | `GET /api/config` | Read masked configuration and health state |
 | `GET /api/logs?n=100` | Read recent logs up to the configured retention limit |
 | `GET /api/stats?range=1h` | Summarize completed requests in retained logs. The default range is `24h` |
 | `POST /api/upstreams` | Add an upstream |
+| `GET /api/upstreams/:id/key` | Reveal one key in an authenticated local dashboard session |
 | `PUT /api/upstreams/:id` | Edit an upstream's name, URL, key, enabled state, and timeout |
 | `DELETE /api/upstreams/:id` | Remove an upstream |
 | `POST /api/upstreams/:id/activate` | Set an upstream as active |

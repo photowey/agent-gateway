@@ -13,7 +13,6 @@ import { version } from '../package.json';
 import linux from '../scripts/autostart/linux';
 import macos from '../scripts/autostart/macos';
 import { windows } from '../scripts/autostart/windows';
-import { main as serve } from '../src/server';
 
 type Environment = ReturnType<typeof launchEnvironment>;
 type ServiceAction = 'start' | 'status' | 'install' | 'uninstall';
@@ -134,7 +133,10 @@ async function autostart(action: string, env: Environment) {
 async function main([action, ...args]: string[]) {
   if (action === '--help' || action === '-h') return console.log(help);
   if (action === '--version' || action === '-v') return console.log(version);
-  if (!action || action === 'serve') return serve(args);
+  if (!action || action === 'serve') {
+    const { main: serve } = await import('../src/server.js');
+    return serve(args);
+  }
   const env = launchEnvironment(args);
   const operation = args.find(arg => !arg.startsWith('AGENT_GATEWAY_')) || 'install';
   switch (action) {

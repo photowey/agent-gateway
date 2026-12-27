@@ -3,6 +3,12 @@ config.json
 config.json.*.tmp
 web-auth.json
 web-auth.json.*.tmp
+app.db
+app.db-*
+keys.db
+keys.db-*
+*.keys.db
+*.keys.db-*
 *.log
 
 .DS_Store

@@ -88,6 +88,7 @@ function createApiHandler({ store, client, logger, agent, makeProbe }) {
       const up = config.upstreams.find(item => item.id === seg[2]);
       if (!up) return sendManagementError(res, 404, 'missingUpstream');
       const action = seg[3];
+      if (method === 'GET' && action === 'key') return sendJson(res, 200, { api_key: up.api_key ?? '' });
       if (method === 'POST' && action === 'activate') {
         if (!up.enabled) return sendManagementError(res, 400, 'upstreamDisabled');
         return commit(res, { active: up.id }, '[手动切换] ' + up.name, { active: up.id, name: up.name });

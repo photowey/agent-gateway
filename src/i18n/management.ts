@@ -8,7 +8,7 @@ const managementErrors = {
     '日志条数须为 1 至 ' + MAX_LOG_LIMIT + ' 之间的整数',
     'Log retention must be a whole number between 1 and ' + MAX_LOG_LIMIT,
   ],
-  configSaveFailed: ['配置保存失败，请检查文件权限', 'Could not save the configuration. Check file permissions.'],
+  configSaveFailed: ['配置保存失败，请刷新后重试', 'Could not save the configuration. Refresh and try again.'],
   invalidJson: ['请求体不是合法 JSON', 'Request body is not valid JSON'],
   expectedJsonObject: ['请求体必须是 JSON 对象', 'Request body must be a JSON object'],
   missingUpstream: ['上游不存在', 'Upstream does not exist'],

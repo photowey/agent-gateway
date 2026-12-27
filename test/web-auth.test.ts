@@ -5,15 +5,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { once } from 'node:events';
 import { createGateway, HOST } from '../src/app';
+import { databaseRow } from '../test-support/database';
 
-async function listen(t, home: string) {
+async function listen(servers: ReturnType<typeof createGateway>[], home: string) {
   const server = createGateway({ home });
+  servers.push(server);
   server.listen(0, HOST);
   await once(server, 'listening');
-  t.after(() => new Promise(resolve => {
-    server.close(resolve);
-    server.closeAllConnections();
-  }));
   const address = server.address();
   assert.ok(address && typeof address !== 'string');
   return 'http://' + HOST + ':' + address.port;
@@ -28,8 +26,15 @@ function send(base: string, endpoint: string, body: object, cookie?: string, met
 
 test('Web login protects management and password changes revoke sessions', async t => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-gateway-auth-'));
-  t.after(() => fs.rmSync(home, { recursive: true, force: true, maxRetries: 5 }));
-  const base = await listen(t, home);
+  const servers: ReturnType<typeof createGateway>[] = [];
+  t.after(async () => {
+    await Promise.all(servers.map(server => new Promise<void>(resolve => {
+      server.close(() => resolve());
+      server.closeAllConnections();
+    })));
+    fs.rmSync(home, { recursive: true, force: true, maxRetries: 5 });
+  });
+  const base = await listen(servers, home);
   assert.match(await (await fetch(base)).text(), /id="login-root"/);
   assert.equal((await fetch(base + '/api/config')).status, 401);
   assert.equal((await fetch(base + '/api/agents')).status, 401);
@@ -66,6 +71,11 @@ test('Web login protects management and password changes revoke sessions', async
   assert.deepEqual(await rejectedSetting.json(), {
     error: { code: 'expectedBoolean', field: 'auto_failover', message: 'auto_failover 必须是布尔值' },
   });
+  const savedKey = await send(base, '/api/upstreams', {
+    name: 'Test upstream', base_url: 'https://example.test/v1', api_key: 'fixture-key',
+  }, cookie);
+  assert.equal(savedKey.status, 200);
+  assert.doesNotMatch(await savedKey.text(), /fixture-key/);
   assert.equal((await send(base, '/api/auth/password', {
     currentPassword: 'wrong', newPassword: 'new-gateway-password',
   }, cookie, 'PUT')).status, 403);
@@ -74,9 +84,12 @@ test('Web login protects management and password changes revoke sessions', async
   }, cookie, 'PUT')).status, 200);
   assert.equal((await fetch(base + '/api/config', { headers })).status, 401);
   assert.equal((await fetch(base + '/api/auth/session').then(res => res.json())).defaultCredentials, false);
-  assert.doesNotMatch(fs.readFileSync(path.join(home, 'web-auth.json'), 'utf8'), /new-gateway-password/);
+  const file = path.join(home, 'app.db');
+  assert.equal(databaseRow(file, 'SELECT uses_default_password FROM web_credentials')?.uses_default_password, 0);
+  assert.doesNotMatch(fs.readFileSync(file).toString('latin1'), /new-gateway-password/);
+  assert.equal(fs.existsSync(path.join(home, 'web-auth.json')), false);
 
-  const reopened = await listen(t, home);
+  const reopened = await listen(servers, home);
   assert.equal((await send(reopened, '/api/auth/login', { username: 'admin', password: 'admin' })).status, 401);
   const changedLogin = await send(reopened, '/api/auth/login', { username: 'admin', password: 'new-gateway-password' });
   assert.equal(changedLogin.status, 200);
@@ -87,9 +100,10 @@ test('Web login protects management and password changes revoke sessions', async
   assert.equal((await fetch(reopened + '/api/config', { headers: { cookie: changedCookie } })).status, 401);
 });
 
-test('The agent selection accepts Codex and rejects unsupported agents', t => {
+test('The agent selection accepts Codex and rejects unsupported agents', async t => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-gateway-adapter-'));
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
-  assert.ok(createGateway({ home, agent: 'codex' }));
+  const server = createGateway({ home, agent: 'codex' });
   assert.throws(() => createGateway({ home, agent: 'other' }), /Unsupported agent/);
+  await new Promise<void>(resolve => server.close(() => resolve()));
 });

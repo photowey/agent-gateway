@@ -1,4 +1,5 @@
 import { login } from '../test-support/session';
+import { databaseRow } from '../test-support/database';
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -27,6 +28,7 @@ for (const [platform, home, paths] of [
       AGENT_GATEWAY_HOME: paths.join(home, '.agent-gateway'),
       AGENT_GATEWAY_CODEX_HOME: paths.join(home, '.agent-gateway', 'codex'),
       AGENT_GATEWAY_CODEX_CONFIG: paths.join(home, '.agent-gateway', 'codex', 'config.json'),
+      AGENT_GATEWAY_CODEX_DB: paths.join(home, '.agent-gateway', 'codex', 'app.db'),
       AGENT_GATEWAY_CODEX_PORT: '8899',
     });
     const custom: NodeJS.ProcessEnv = { AGENT_GATEWAY_HOME: '~/网关 A', AGENT_GATEWAY_CODEX_PORT: '9111' };
@@ -36,6 +38,7 @@ for (const [platform, home, paths] of [
     assert.equal(resolveEnvironment(custom, home, paths).AGENT_GATEWAY_CODEX_CONFIG,
       paths.join(home, '工作 B', 'config.json'));
     custom.AGENT_GATEWAY_CODEX_CONFIG = paths.join(home, 'work.json');
+    custom.AGENT_GATEWAY_CODEX_DB = paths.join(home, 'work.db');
     assert.deepEqual(resolveEnvironment(custom, home, paths), {
       ...custom, AGENT_GATEWAY_HOME: paths.join(home, '网关 A'),
     });
@@ -87,6 +90,7 @@ test('重复注册 Hook 保留其他配置，目录与端口更新后仍只有�
   fs.writeFileSync(hooksPath, JSON.stringify({ hooks: { SessionStart: [original] } }));
   for (const port of ['9001', '9001', '9234']) {
     env.AGENT_GATEWAY_CODEX_PORT = port;
+    env.AGENT_GATEWAY_MASTER_KEY = '8'.repeat(64);
     const result = runScript('install-hook', env);
     assert.equal(result.status, 0, result.stderr);
     const entries = JSON.parse(fs.readFileSync(hooksPath, 'utf8')).hooks.SessionStart;
@@ -94,6 +98,8 @@ test('重复注册 Hook 保留其他配置，目录与端口更新后仍只有�
     assert.deepEqual(entries[0], original);
     const command = entries[1].hooks[0].command;
     assert.ok(command.includes('AGENT_GATEWAY_CODEX_PORT=' + port));
+    assert.ok(command.includes('AGENT_GATEWAY_CODEX_DB='));
+    assert.doesNotMatch(command, /AGENT_GATEWAY_MASTER_KEY/);
     assert.ok(command.includes(path.join('scripts', 'gateway-cli.js')));
   }
   fs.writeFileSync(hooksPath, 'invalid JSON');
@@ -166,6 +172,8 @@ test('后台启动、重复启动和已注册 Hook 共用网关，验证默认�
   const { dir, env } = sandbox(t);
   const port = await freePort();
   env.AGENT_GATEWAY_CODEX_PORT = port;
+  env.AGENT_GATEWAY_MASTER_KEY = '7'.repeat(64);
+  env.AGENT_GATEWAY_CODEX_DB = path.join(dir, 'custom app.db');
   const result = runScript('auto-start', env);
   assert.equal(result.status, 0, result.stderr);
   const pid = Number(result.stderr.match(/pid=(\d+)/)?.[1]);
@@ -180,7 +188,15 @@ test('后台启动、重复启动和已注册 Hook 共用网关，验证默认�
     assert.deepEqual((await (await fetch(base + '/api/config', { headers: session })).json()).upstreams, []);
     const saved = await fetch(base + '/api/settings', { method: 'POST', headers: session, body: '{"mode":"manual"}' });
     assert.equal(saved.status, 200);
-    assert.equal(JSON.parse(fs.readFileSync(path.join(home, 'config.json'), 'utf8')).mode, 'manual');
+    assert.equal(databaseRow(env.AGENT_GATEWAY_CODEX_DB, 'SELECT mode FROM gateway_settings')?.mode, 'manual');
+    assert.equal(fs.existsSync(path.join(home, 'config.json')), false);
+    const added = await fetch(base + '/api/upstreams', {
+      method: 'POST', headers: session,
+      body: JSON.stringify({ name: 'Fixture', base_url: 'https://example.test/v1', api_key: 'fixture-startup-key' }),
+    });
+    assert.equal(added.status, 200);
+    assert.doesNotMatch(fs.readFileSync(env.AGENT_GATEWAY_CODEX_DB).toString('latin1'), /fixture-startup-key/);
+    assert.ok(fs.existsSync(env.AGENT_GATEWAY_CODEX_DB + '.keys.db'));
     const repeated = runScript('auto-start', env);
     assert.equal(repeated.status, 0, repeated.stderr);
     assert.doesNotMatch(repeated.stderr, /pid=/);
@@ -193,6 +209,8 @@ test('后台启动、重复启动和已注册 Hook 共用网关，验证默认�
     assert.ok(status.stdout.includes(base + ' 可访问'));
     const hooks = JSON.parse(fs.readFileSync(path.join(dir, '.codex', 'hooks.json'), 'utf8')).hooks;
     const command = hooks.SessionStart[0].hooks[0].command;
+    assert.ok(command.includes('AGENT_GATEWAY_CODEX_DB='));
+    assert.doesNotMatch(command, /AGENT_GATEWAY_MASTER_KEY/);
     const invoked = spawnSync(command, {
       shell: true, cwd: dir, env: { ...env, AGENT_GATEWAY_CODEX_PORT: '0' }, encoding: 'utf8', timeout: 8000,
     });

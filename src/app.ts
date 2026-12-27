@@ -3,6 +3,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { createLogger } from './logger';
 import { createConfigStore } from './config/store';
+import { openGatewayDatabase } from './config/database';
 import { createRouter, HOST } from './http/router';
 import { createApiHandler } from './api/handler';
 import { createUpstreamClient } from './proxy/client';
@@ -10,15 +11,33 @@ import { createProxyHandler } from './proxy/handler';
 import { resolveAgent } from './agents';
 import { createWebAuth } from './http/web-auth';
 
-type GatewayOptions = { home: string; configPath?: string; writeLog?: (line: string) => void; agent?: string; writeLogFile?: boolean };
+type GatewayOptions = {
+  home: string;
+  configPath?: string;
+  dbPath?: string;
+  writeLog?: (line: string) => void;
+  agent?: string;
+  writeLogFile?: boolean;
+};
 
 // Create an independent HTTP server. The caller manages the port and process lifecycle.
-function createGateway({ home, configPath = path.join(home, 'config.json'), writeLog, agent, writeLogFile = true }: GatewayOptions) {
+function createGateway({
+  home, configPath = path.join(home, 'config.json'), dbPath = path.join(home, 'app.db'),
+  writeLog, agent, writeLogFile = true,
+}: GatewayOptions) {
   const adapter = resolveAgent(agent);
-  const store = createConfigStore(configPath, line => logger.log(line));
+  const database = openGatewayDatabase({ dbPath, configPath, authPath: path.join(home, 'web-auth.json') });
+  let store: ReturnType<typeof createConfigStore>;
+  try {
+    database.readCredentials();
+    store = createConfigStore(database, line => logger.log(line));
+  } catch (err) {
+    database.close();
+    throw err;
+  }
   const logger = createLogger(writeLog, () => store.current.log_limit, writeLogFile ? home : undefined);
   const client = createUpstreamClient(adapter.buildTargetUrl);
-  const auth = createWebAuth(home);
+  const auth = createWebAuth(database);
   const customIndex = path.join(home, 'index.html');
   const indexPath = fs.existsSync(customIndex) ? customIndex : path.join(__dirname, '../public/index.html');
 
@@ -40,12 +59,13 @@ function createGateway({ home, configPath = path.join(home, 'config.json'), writ
       const address = 'http://' + HOST + ':' + bound.port;
       logger.log('管理界面:  ' + address);
       logger.log('API 代理:  ' + address + '/v1');
-      logger.log('配置保存:  ' + configPath);
+      logger.log('配置保存:  ' + dbPath);
     }
   });
-  server.on('close', () => {
+  server.once('close', () => {
     client.close();
     store.flush();
+    database.close();
   });
   return server;
 }

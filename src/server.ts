@@ -7,12 +7,13 @@ function main(args = process.argv.slice(2)) {
   const env = launchEnvironment(args);
   const port = Number(env.AGENT_GATEWAY_CODEX_PORT);
   const configPath = env.AGENT_GATEWAY_CODEX_CONFIG;
+  const dbPath = env.AGENT_GATEWAY_CODEX_DB;
   const home = env.AGENT_GATEWAY_CODEX_HOME;
   const redirected = args.includes('--stdio-logs');
   const output = createProcessLogger(home, redirected);
   let server;
   try {
-    server = createGateway({ home, configPath, writeLog: output.log, writeLogFile: !redirected });
+    server = createGateway({ home, configPath, dbPath, writeLog: output.log, writeLogFile: !redirected });
   } catch (err) {
     output.error((err as Error).message);
     process.exitCode = 1;

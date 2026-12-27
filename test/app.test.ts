@@ -4,9 +4,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { once } from 'node:events';
+import { DatabaseSync } from 'node:sqlite';
 import { createGateway, HOST } from '../src/app';
 import { createConfigStore } from '../src/config/store';
+import { openGatewayDatabase } from '../src/config/database';
 import { login } from '../test-support/session';
+import { databaseRow } from '../test-support/database';
 import type { Upstream } from '../src/config/types';
 
 function workspace(t) {
@@ -84,19 +87,48 @@ test('配置错误只影响当前实例，不退出宿主进程或泄漏配置�
 });
 
 test('合并健康状态变更时保持路由引用，忽略已删除上游的迟到结果', t => {
-  const file = path.join(workspace(t), 'config.json');
-  const store = createConfigStore(file, () => {});
+  const home = workspace(t);
+  const dbPath = path.join(home, 'app.db');
+  const database = openGatewayDatabase({
+    dbPath, configPath: path.join(home, 'config.json'), authPath: path.join(home, 'web-auth.json'),
+  });
+  const store = createConfigStore(database, () => {});
   const up: Upstream = { id: 'a', base_url: 'http://127.0.0.1', name: 'A' };
   const route = { ...store.current, active: 'a', upstreams: [up] };
-  assert.ok(store.save(route));
-  store.recordHealth(up, 'HTTP 503');
-  store.recordHealth(up, 'HTTP 502');
-  assert.equal(store.current, route);
-  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).upstreams[0].fail_count, undefined);
-  store.flush();
-  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).upstreams[0].fail_count, 2);
-  assert.ok(store.save({ ...route, active: null, upstreams: [] }));
-  store.recordHealth(up);
-  assert.equal(up.fail_count, 2);
-  assert.deepEqual(store.current.upstreams, []);
+  try {
+    assert.ok(store.save(route));
+    store.recordHealth(up, 'HTTP 503');
+    store.recordHealth(up, 'HTTP 502');
+    assert.equal(store.current, route);
+    assert.equal(databaseRow(dbPath, 'SELECT fail_count FROM upstreams')?.fail_count, 0);
+    store.flush();
+    assert.equal(databaseRow(dbPath, 'SELECT fail_count FROM upstreams')?.fail_count, 2);
+    assert.ok(store.save({ ...route, active: null, upstreams: [] }));
+    store.recordHealth(up);
+    assert.equal(up.fail_count, 2);
+    assert.deepEqual(store.current.upstreams, []);
+  } finally { database.close(); }
+});
+
+test('A stale configuration snapshot does not overwrite an update from another connection', t => {
+  const home = workspace(t);
+  const dbPath = path.join(home, 'app.db');
+  const database = openGatewayDatabase({
+    dbPath, configPath: path.join(home, 'config.json'), authPath: path.join(home, 'web-auth.json'),
+  });
+  const store = createConfigStore(database, () => {});
+  const writer = new DatabaseSync(dbPath);
+  try {
+    writer.exec('UPDATE gateway_settings SET log_limit = 17 WHERE id = 1');
+    assert.equal(store.save({ ...store.current, mode: 'manual' }), false);
+    assert.equal(store.current.log_limit, 17);
+    assert.equal(store.current.mode, 'auto');
+    assert.ok(store.save({ ...store.current, mode: 'manual' }));
+    const row = databaseRow(dbPath, 'SELECT mode, log_limit FROM gateway_settings');
+    assert.equal(row?.mode, 'manual');
+    assert.equal(row?.log_limit, 17);
+  } finally {
+    writer.close();
+    database.close();
+  }
 });

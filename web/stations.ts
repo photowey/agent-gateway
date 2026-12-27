@@ -10,6 +10,8 @@ let selected: Upstream | undefined;
 let menuButton: HTMLButtonElement | undefined;
 let editingId: string | undefined;
 let deletingId: string | undefined;
+let revealedSavedKey = false;
+let keyRequest: Promise<{ api_key: string }> | undefined;
 let refresh: () => Promise<void>;
 
 const endpoint = (id: string) => '/api/upstreams/' + encodeURIComponent(id);
@@ -151,14 +153,60 @@ async function testUpstream(up: Upstream, button: HTMLButtonElement) {
   }
 }
 
+function setKeyVisibility(visible: boolean) {
+  $('fKey').type = visible ? 'text' : 'password';
+  setIcon('showKey', visible ? 'eye-off' : 'eye', t(visible ? 'hideKey' : 'showKey'));
+}
+
+function discardKeyRequest() {
+  keyRequest = undefined;
+  $('showKey').disabled = false;
+}
+
+function resetKeyField() {
+  discardKeyRequest();
+  revealedSavedKey = false;
+  $('fKey').value = '';
+  setKeyVisibility(false);
+}
+
+function showFormError(error: unknown) {
+  $('formError').textContent = errorText(error);
+  $('formError').hidden = false;
+}
+
+async function toggleKeyVisibility() {
+  const input = $('fKey');
+  if (input.type === 'text') {
+    if (revealedSavedKey) input.value = '';
+    revealedSavedKey = false;
+    return setKeyVisibility(false);
+  }
+  if (input.value || !editingId) return setKeyVisibility(true);
+
+  const request = api<{ api_key: string }>(endpoint(editingId) + '/key');
+  keyRequest = request;
+  $('showKey').disabled = true;
+  $('formError').hidden = true;
+  try {
+    const { api_key } = await request;
+    if (keyRequest !== request || !$('modal').open) return;
+    input.value = api_key;
+    revealedSavedKey = true;
+    setKeyVisibility(true);
+  } catch (err) {
+    if (keyRequest === request && $('modal').open) showFormError(err);
+  } finally {
+    if (keyRequest === request) discardKeyRequest();
+  }
+}
+
 function openModal(up?: Upstream) {
   editingId = up?.id;
   $('modalTitle').textContent = t(up ? 'editStation' : 'addStation');
   $('fName').value = up?.name || '';
   $('fBase').value = up?.base_url || '';
-  $('fKey').value = '';
-  $('fKey').type = 'password';
-  setIcon('showKey', 'eye', t('showKey'));
+  resetKeyField();
   $('fKey').placeholder = up?.api_key || 'sk-...';
   $('keyHint').textContent = t(up ? 'keepKeyHint' : 'keyStorageHint');
   $('fTimeout').value = String(up?.timeout_ms || 600000);
@@ -169,7 +217,9 @@ function openModal(up?: Upstream) {
 
 async function saveUpstream(event: SubmitEvent) {
   event.preventDefault();
-  const apiKey = $('fKey').value.trim();
+  discardKeyRequest();
+  // Viewing a saved key should not overwrite a newer key when saving other fields.
+  const apiKey = revealedSavedKey ? '' : $('fKey').value.trim();
   const body = {
     name: $('fName').value.trim(), base_url: $('fBase').value.trim(),
     timeout_ms: $('fTimeout').valueAsNumber, enabled: $('fEnabled').checked,
@@ -185,10 +235,8 @@ async function saveUpstream(event: SubmitEvent) {
     toast(t(editingId ? 'saved' : 'stationAdded'));
     await refresh();
     renderList();
-  } catch (err) {
-    $('formError').textContent = errorText(err);
-    $('formError').hidden = false;
-  } finally { $('btnSave').disabled = false; }
+  } catch (err) { showFormError(err); }
+  finally { $('btnSave').disabled = false; }
 }
 
 export function initStations(reload: () => Promise<void>) {
@@ -198,12 +246,14 @@ export function initStations(reload: () => Promise<void>) {
   });
   $('search').oninput = renderList;
   $('btnAdd').onclick = () => openModal();
-  $('modal').onclose = () => { $('fKey').value = ''; };
-  $('showKey').onclick = () => {
-    const show = $('fKey').type === 'password';
-    $('fKey').type = show ? 'text' : 'password';
-    setIcon('showKey', show ? 'eye-off' : 'eye', t(show ? 'hideKey' : 'showKey'));
+  $('modal').onclose = () => {
+    if (!$('modal').open) resetKeyField();
   };
+  $('fKey').oninput = () => {
+    revealedSavedKey = false;
+    if (keyRequest) discardKeyRequest();
+  };
+  $('showKey').onclick = toggleKeyVisibility;
   $('form').onsubmit = saveUpstream;
   $('upstreams').onclick = async event => {
     const button = (event.target as Element).closest<HTMLButtonElement>('button[data-action]');

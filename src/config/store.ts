@@ -1,55 +1,27 @@
-import fs from 'node:fs';
-import path from 'node:path';
-import { randomUUID } from 'node:crypto';
-import { defaultConfig, DEFAULT_LOG_LIMIT, validLogLimit } from './defaults';
+import type { GatewayDatabase } from './database';
 import type { GatewayConfig, Upstream } from './types';
 
-function loadConfig(file: string): GatewayConfig {
-  try {
-    const data = JSON.parse(fs.readFileSync(file, 'utf8'));
-    if (!data || typeof data !== 'object' || Array.isArray(data) ||
-        (data.upstreams !== undefined && (!Array.isArray(data.upstreams) ||
-          data.upstreams.some(u => !u || typeof u.id !== 'string' || typeof u.base_url !== 'string')))) {
-      throw new Error('配置结构不正确');
-    }
-    return { ...defaultConfig(), ...data, log_limit: validLogLimit(data.log_limit) ? data.log_limit : DEFAULT_LOG_LIMIT };
-  } catch (err) {
-    const code = (err as NodeJS.ErrnoException).code;
-    if (code === 'ENOENT') return defaultConfig();
-    // JSON parse errors may contain secrets. Report only the file path and error type to the caller.
-    throw new Error('[配置读取失败] 请检查文件内容和权限 ' + file + ' (' + (code || '格式错误') + ')');
-  }
-}
-
-function writeConfig(file: string, config: GatewayConfig) {
-  const target = fs.existsSync(file) ? fs.realpathSync(file) : file;
-  const temp = target + '.' + randomUUID() + '.tmp';
-  fs.mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 });
-  try {
-    fs.writeFileSync(temp, JSON.stringify(config, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
-    fs.renameSync(temp, target);
-  } catch (err) {
-    try { fs.unlinkSync(temp); } catch {}
-    throw err;
-  }
-}
-
-function createConfigStore(file: string, log: (line: string) => void) {
-  let current = loadConfig(file);
+function createConfigStore(database: GatewayDatabase, log: (line: string) => void) {
+  let { config: current, version } = database.readSnapshot();
   let healthTimer: NodeJS.Timeout | null = null;
 
   // Publish new configuration after a successful write. Its object identity detects stale route switches.
   function save(next: GatewayConfig) {
+    let saved: boolean;
     try {
-      writeConfig(file, next);
+      saved = database.saveConfig(next, current, version);
+      if (saved) current = next;
+      else {
+        ({ config: current, version } = database.readSnapshot());
+        log('[配置保存失败] 配置已在其他连接中更新，请重试');
+      }
     } catch (err) {
-      log('[配置保存失败] ' + (err as NodeJS.ErrnoException).code);
+      log('[配置保存失败] ' + ((err as NodeJS.ErrnoException).code || 'SQLITE_WRITE_FAILED'));
       return false;
     }
-    current = next;
     if (healthTimer) clearTimeout(healthTimer);
     healthTimer = null;
-    return true;
+    return saved;
   }
 
   function flush() {

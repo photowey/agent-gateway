@@ -6,8 +6,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as delay } from 'node:timers/promises';
 import { login } from '../test-support/session';
+import { databaseRow } from '../test-support/database';
 import type { Upstream } from '../src/config/types';
 import { summarizeRequests } from '../src/api/stats';
 
@@ -27,7 +29,8 @@ async function waitFor(check) {
 // Isolate tests from user upstreams and keys with a separate process, an assigned port, and temporary configuration.
 async function gateway(t, handlers, settings = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-gateway-'));
-  const file = path.join(dir, 'config.json');
+  const legacyFile = path.join(dir, 'config.json');
+  const file = path.join(dir, 'app.db');
   const calls: UpstreamCall[] = [];
   const upstreams: Upstream[] = [];
   const servers: http.Server[] = [];
@@ -64,14 +67,15 @@ async function gateway(t, handlers, settings = {}) {
       fail_count: 0, last_error: null, last_error_at: null,
     });
   }
-  fs.writeFileSync(file, JSON.stringify({
+  fs.writeFileSync(legacyFile, JSON.stringify({
     active: 'u0', mode: 'auto', auto_failover: true,
     inject_cache_key: true, inject_breakpoint: false, upstreams, ...settings,
   }));
   child = spawn(process.execPath, [SERVER], {
     env: {
       ...process.env, AGENT_GATEWAY_CODEX_PORT: '0',
-      AGENT_GATEWAY_HOME: dir, AGENT_GATEWAY_CODEX_HOME: dir, AGENT_GATEWAY_CODEX_CONFIG: file,
+      AGENT_GATEWAY_HOME: dir, AGENT_GATEWAY_CODEX_HOME: dir, AGENT_GATEWAY_CODEX_CONFIG: legacyFile,
+      AGENT_GATEWAY_CODEX_DB: file,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -106,7 +110,7 @@ test('5xx 后切换，成功上游成为新的首选并持久化', async t => {
   const cfg = await g.config();
   assert.equal(cfg.active, 'u1');
   assert.equal(cfg.upstreams[0].fail_count, 1);
-  assert.equal(JSON.parse(fs.readFileSync(g.file, 'utf8')).active, 'u1');
+  assert.equal(databaseRow(g.file, 'SELECT active_upstream_id FROM gateway_settings')?.active_upstream_id, 'u1');
   assert.equal(g.calls[1].headers.authorization, 'Bearer local-test-token-1');
 });
 
@@ -131,7 +135,7 @@ test('Log retention defaults to 1000 and can be changed from the management API'
   assert.equal((await g.config()).log_limit, 1000);
   assert.equal((await g.request('/api/settings', json({ log_limit: 3 }))).status, 200);
   assert.equal((await g.request('/api/settings', json({ log_limit: 0 }))).status, 400);
-  assert.equal(JSON.parse(fs.readFileSync(g.file, 'utf8')).log_limit, 3);
+  assert.equal(databaseRow(g.file, 'SELECT log_limit FROM gateway_settings')?.log_limit, 3);
   for (let i = 0; i < 5; i++) assert.equal((await g.request('/v1/models')).status, 200);
   const logs = await (await g.request('/api/logs?n=1000')).json();
   assert.equal(logs.length, 3);
@@ -210,13 +214,13 @@ for (const settings of [{ mode: 'manual' }, { auto_failover: false }]) {
 
 test('保留查询参数，原样传输二进制内容，正常请求不写配置', async t => {
   const g = await gateway(t, [ok]);
-  const before = fs.readFileSync(g.file, 'utf8');
+  const before = fs.readFileSync(g.file);
   const data = Buffer.from([0xff, 0x00, 0x80, 0x01]);
   const res = await g.request('/v1/files?x=a%2Fb&x=2', { method: 'POST', body: data });
   assert.equal(await res.text(), 'ok');
   assert.equal(g.calls[0].url, '/v1/files?x=a%2Fb&x=2');
   assert.deepEqual(g.calls[0].body, data);
-  assert.equal(fs.readFileSync(g.file, 'utf8'), before);
+  assert.deepEqual(fs.readFileSync(g.file), before);
 });
 
 test('只注入缓存键时也可回退，使用原始请求体重试一次', async t => {
@@ -392,19 +396,35 @@ test('管理接口拒绝无效参数，写入失败不更改内存配置', async
   const g = await gateway(t, [ok, ok]);
   const original = await g.config();
   assert.equal(original.upstreams[0].api_key, 'loca****en-0');
-  const fileBefore = fs.readFileSync(g.file, 'utf8');
+  const fileBefore = fs.readFileSync(g.file);
   for (const [url, opts] of [
     ['/api/upstreams', json({ name: 'bad', base_url: 'file:///invalid' })],
     ['/api/upstreams/u0', { ...json({ timeout_ms: -1 }), method: 'PUT' }],
     ['/api/settings', json({ auto_failover: 'false' })],
     ['/api/settings', { method: 'POST', body: '{' }],
   ] as const) assert.equal((await g.request(url, opts)).status, 400);
-  assert.equal(fs.readFileSync(g.file, 'utf8'), fileBefore);
-  fs.renameSync(g.file, g.file + '.old');
-  fs.mkdirSync(g.file);
-  assert.equal((await g.request('/api/upstreams/u1/activate', json({}))).status, 500);
+  assert.deepEqual(fs.readFileSync(g.file), fileBefore);
+  const lock = new DatabaseSync(g.file);
+  try {
+    lock.exec('BEGIN IMMEDIATE');
+    assert.equal((await g.request('/api/upstreams/u1/activate', json({}))).status, 500);
+  } finally { lock.close(); }
   assert.deepEqual(await g.config(), original);
-  assert.equal(fs.readFileSync(g.file + '.old', 'utf8'), fileBefore);
+  assert.deepEqual(fs.readFileSync(g.file), fileBefore);
+});
+
+test('An authenticated local administrator can reveal one upstream API key', async t => {
+  const g = await gateway(t, [ok, ok]);
+  const endpoint = '/api/upstreams/u0/key';
+  assert.equal((await g.request(endpoint, { headers: { cookie: '' } })).status, 401);
+  assert.equal((await g.request(endpoint, { headers: { origin: 'https://example.com' } })).status, 403);
+  assert.equal((await g.request('/api/upstreams/missing/key')).status, 404);
+  assert.equal((await g.config()).upstreams[0].api_key, 'loca****en-0');
+
+  const response = await g.request(endpoint);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await response.json(), { api_key: 'local-test-token-0' });
 });
 
 test('手动模式停用活跃站后不隐式路由到其他站，编辑保留 key', async t => {
@@ -413,7 +433,9 @@ test('手动模式停用活跃站后不隐式路由到其他站，编辑保留 k
   assert.equal((await g.request('/api/upstreams/u0/activate', json({}))).status, 400);
   assert.equal((await g.request('/v1/models')).status, 503);
   assert.equal(g.calls.length, 0);
-  assert.equal(JSON.parse(fs.readFileSync(g.file, 'utf8')).upstreams[0].api_key, 'local-test-token-0');
+  const key = await (await g.request('/api/upstreams/u0/key')).json();
+  assert.equal(key.api_key, 'local-test-token-0');
+  assert.doesNotMatch(fs.readFileSync(g.file).toString('latin1'), /local-test-token-0/);
   if (process.platform !== 'win32') assert.equal(fs.statSync(g.file).mode & 0o777, 0o600);
 });
 

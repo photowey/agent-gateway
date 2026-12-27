@@ -5,10 +5,11 @@ import path from 'node:path';
 import pkg from '../package.json';
 
 test('The npm CLI exposes help and version outside the project directory', () => {
-  assert.equal(pkg.bin?.['agent-gateway'], './scripts/gateway-cli.js');
-  assert.equal(pkg.bin?.aga, pkg.bin['agent-gateway']);
+  const root = path.resolve(__dirname, '..');
+  const cli = path.join(root, 'scripts', 'gateway-cli.js');
+  assert.equal(path.resolve(root, pkg.bin['agent-gateway']), cli);
+  assert.equal(path.resolve(root, pkg.bin.aga), cli);
   assert.equal(pkg.publishConfig?.access, 'public');
-  const cli = path.resolve(__dirname, '..', pkg.bin['agent-gateway']);
   const checks: [string, RegExp][] = [['--help', /agent-gateway.*autostart/s], ['--version', new RegExp(pkg.version)]];
   for (const [arg, expected] of checks) {
     const result = spawnSync(process.execPath, [cli, arg], { cwd: __dirname, encoding: 'utf8', timeout: 5000 });

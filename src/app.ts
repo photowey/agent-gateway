@@ -1,15 +1,17 @@
 import fs from 'node:fs';
-import http from 'node:http';
+import { createServer, type Server } from 'node:http';
 import path from 'node:path';
 import { createLogger } from './logger';
 import { createConfigStore } from './config/store';
 import { openGatewayDatabase } from './config/database';
-import { createRouter, HOST } from './http/router';
+import { createRouter, HOST as LOOPBACK_HOST } from './http/router';
 import { createApiHandler } from './api/handler';
 import { createUpstreamClient } from './proxy/client';
 import { createProxyHandler } from './proxy/handler';
 import { resolveAgent } from './agents';
 import { createWebAuth } from './http/web-auth';
+
+const HOST = LOOPBACK_HOST;
 
 type GatewayOptions = {
   home: string;
@@ -24,7 +26,7 @@ type GatewayOptions = {
 function createGateway({
   home, configPath = path.join(home, 'config.json'), dbPath = path.join(home, 'app.db'),
   writeLog, agent, writeLogFile = true,
-}: GatewayOptions) {
+}: GatewayOptions): Server {
   const adapter = resolveAgent(agent);
   const database = openGatewayDatabase({ dbPath, configPath, authPath: path.join(home, 'web-auth.json') });
   let store: ReturnType<typeof createConfigStore>;
@@ -41,7 +43,7 @@ function createGateway({
   const customIndex = path.join(home, 'index.html');
   const indexPath = fs.existsSync(customIndex) ? customIndex : path.join(__dirname, '../public/index.html');
 
-  const server = http.createServer(createRouter({
+  const server = createServer(createRouter({
     indexPath,
     loginPath: path.join(__dirname, '../public/login.html'),
     adapter,
@@ -70,4 +72,4 @@ function createGateway({
   return server;
 }
 
-export { createGateway, HOST };
+export { createGateway, HOST, type GatewayOptions };

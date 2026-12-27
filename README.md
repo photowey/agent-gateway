@@ -69,12 +69,12 @@ test/                  Unit and integration tests
 
 Start with the [HTTP entry point](src/http/router.ts) to trace a request. `/api/*` goes to the [management API](src/api/handler.ts). `/v1/*` and `/responses` go to the [proxy](src/proxy/handler.ts). See [routing.ts](src/proxy/routing.ts) for upstream order, [request-body.ts](src/agents/codex/request-body.ts) for cache enrichment, and [response.ts](src/proxy/response.ts) for SSE and token counts.
 
-With the npm package installed as a project dependency, give `createGateway` a runtime directory and start the returned HTTP server. The optional `dbPath` sets a custom SQLite path, `configPath` selects a legacy JSON file for the initial import, and `writeLog` receives log lines.
+The npm package includes TypeScript declarations for `createGateway` and its `GatewayOptions`. Give it a runtime directory and start the returned HTTP server. The optional `dbPath` sets a custom SQLite path, `configPath` selects a legacy JSON file for the initial import, and `writeLog` receives log lines.
 
-```js
-const { homedir } = require('node:os');
-const { join } = require('node:path');
-const { createGateway, HOST } = require('@happycoding-ai/agent-gateway');
+```ts
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { createGateway, HOST } from '@happycoding-ai/agent-gateway';
 
 const server = createGateway({
   home: join(homedir(), '.agent-gateway', 'codex-example'),

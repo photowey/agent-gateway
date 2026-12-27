@@ -4,9 +4,10 @@
   "description": "Agent Gateway 轻量级本地多上游网关，支持 Windows、Linux 和 macOS",
   "type": "commonjs",
   "main": "src/app.js",
+  "types": "types/app.d.ts",
   "bin": {
-    "agent-gateway": "./scripts/gateway-cli.js",
-    "aga": "./scripts/gateway-cli.js"
+    "agent-gateway": "scripts/gateway-cli.js",
+    "aga": "scripts/gateway-cli.js"
   },
   "repository": {
     "type": "git",
@@ -28,7 +29,7 @@
     "autostart:install": "node scripts/gateway-cli.js autostart install",
     "autostart:uninstall": "node scripts/gateway-cli.js autostart uninstall",
     "autostart:status": "node scripts/gateway-cli.js autostart status",
-    "build": "esbuild tools/build.ts --platform=node --format=cjs --target=node22 --outfile=.tmp/build.js && node .tmp/build.js && tailwindcss -i ./web/admin.css -o ./public/assets/admin.css --minify",
+    "build": "esbuild tools/build.ts --platform=node --format=cjs --target=node22 --outfile=.tmp/build.js && node .tmp/build.js && tsc -p tsconfig.types.json && tailwindcss -i ./web/admin.css -o ./public/assets/admin.css --minify",
     "check": "tsc --noEmit",
     "postinstall": "node -e \"if (require('node:fs').existsSync('scripts/postinstall.js')) require('./scripts/postinstall.js').main()\"",
     "prepack": "npm run build",
@@ -36,6 +37,7 @@
     "test": "node --test \"test/*.test.js\""
   },
   "files": [
+    "types/app.d.ts",
     "src/**/*.js",
     "scripts/**/*.js",
     "scripts/**/*.sh",

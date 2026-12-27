@@ -69,12 +69,12 @@ test/                  单元与集成测试
 
 从 [HTTP 入口](src/http/router.ts) 开始追踪请求。`/api/*` 进入 [管理接口](src/api/handler.ts)，`/v1/*` 和 `/responses` 进入 [代理流程](src/proxy/handler.ts)。修改候选站顺序时看 [routing.ts](src/proxy/routing.ts)，修改缓存增强时看 [request-body.ts](src/agents/codex/request-body.ts)，处理 SSE 和 token 统计时看 [response.ts](src/proxy/response.ts)。
 
-在自己的 Node.js 项目中安装该包后，可以用 `createGateway` 指定运行目录，再启动它返回的 HTTP 服务。可选的 `dbPath` 指定 SQLite 路径，`configPath` 指定首次导入的旧 JSON，`writeLog` 用于接收日志。
+npm 包附带 `createGateway` 和 `GatewayOptions` 的 TypeScript 类型声明。调用时指定运行目录，再启动返回的 HTTP 服务。可选的 `dbPath` 指定 SQLite 路径，`configPath` 指定首次导入的旧 JSON，`writeLog` 用于接收日志。
 
-```js
-const { homedir } = require('node:os');
-const { join } = require('node:path');
-const { createGateway, HOST } = require('@happycoding-ai/agent-gateway');
+```ts
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { createGateway, HOST } from '@happycoding-ai/agent-gateway';
 
 const server = createGateway({
   home: join(homedir(), '.agent-gateway', 'codex-example'),

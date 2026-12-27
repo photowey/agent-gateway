@@ -19,6 +19,7 @@ coverage/
 *.tgz
 
 /src/**/*.js
+/types/
 /scripts/**/*.js
 /test/**/*.js
 /test-support/**/*.js

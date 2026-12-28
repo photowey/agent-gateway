@@ -140,4 +140,4 @@ make start
 
 - `make release-check` 依次检查类型、运行测试并预览 npm 发布。
 - `make pack` 在仓库根目录生成压缩包，`make pack-dry-run` 可预览打包文件。
-- `make publish` 将 `package.json` 中的版本发布到 npm。要指定发布标签，可为 `make release-check` 和 `make publish` 都传入 `TAG=next`。
+- `make publish` 将 `package.json` 中的版本发布到 `https://registry.npmjs.org/`。发布预演使用同一个地址。要指定其他仓库或发布标签，可为 `make release-check` 和 `make publish` 都传入 `REGISTRY=<url>` 或 `TAG=next`。

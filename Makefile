@@ -1,9 +1,10 @@
 .DEFAULT_GOAL := help
 
 NPM ?= npm
+REGISTRY ?= https://registry.npmjs.org/
 TAG ?=
 
-npm_tag = $(if $(strip $(TAG)),--tag "$(strip $(TAG))")
+npm_publish_flags = --registry "$(REGISTRY)" $(if $(strip $(TAG)),--tag "$(strip $(TAG))")
 
 define help_text
 Agent Gateway
@@ -30,6 +31,7 @@ npm releases
 
 Options
   NPM=npm                npm executable
+  REGISTRY=URL           Publish registry (default: https://registry.npmjs.org/)
   TAG=next               Override the npm tag for publish targets
 endef
 
@@ -71,10 +73,10 @@ pack-dry-run:
 	$(NPM) pack --dry-run
 
 publish-dry-run:
-	$(NPM) publish --dry-run $(npm_tag)
+	$(NPM) publish --dry-run $(npm_publish_flags)
 
 release-check: verify
 	$(MAKE) --no-print-directory publish-dry-run
 
 publish:
-	$(NPM) publish $(npm_tag)
+	$(NPM) publish $(npm_publish_flags)

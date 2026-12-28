@@ -1,6 +1,6 @@
 {
   "name": "@happycoding-ai/agent-gateway",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Lightweight local gateway for routing Codex requests to multiple upstreams on Linux, macOS, and Windows.",
   "type": "commonjs",
   "main": "src/app.js",

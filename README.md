@@ -140,4 +140,4 @@ Run `make` or `make help` to list the available commands.
 
 - `make release-check` runs type checks and tests, then previews the npm release.
 - `make pack` creates the tarball in the repository root. `make pack-dry-run` lists its files.
-- `make publish` publishes the version in `package.json`. To choose a different npm tag, pass `TAG=next` to both `make release-check` and `make publish`.
+- `make publish` publishes the version in `package.json` to `https://registry.npmjs.org/`. Publish previews use the same registry. To change it or select a tag, pass `REGISTRY=<url>` or `TAG=next` to both `make release-check` and `make publish`.

@@ -28,9 +28,9 @@ function captureUpstreamError(
     reported = true;
     clearTimeout(deadline);
     const body = response.headers['content-encoding'] ? '' : Buffer.concat(chunks).toString('utf8').trim();
-    const suffix = truncated || !response.complete ? '（错误响应未完整读取）' : '';
-    const detail = body ? ' ' + redact(body, upstream.api_key) : '（无可显示的响应内容）';
-    log('[上游错误] ' + upstream.name + ' HTTP ' + response.statusCode + detail + suffix, MAX_ERROR_BYTES + 1024);
+    const suffix = truncated || !response.complete ? ' (error response was not read in full)' : '';
+    const detail = body ? ' ' + redact(body, upstream.api_key) : ' (no response body to display)';
+    log('[Upstream error] ' + upstream.name + ' HTTP ' + response.statusCode + detail + suffix, MAX_ERROR_BYTES + 1024);
   }
 
   response.once('end', report);

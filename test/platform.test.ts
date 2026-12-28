@@ -22,7 +22,7 @@ for (const [platform, home, paths] of [
   ['Linux', '/home/test user', path.posix],
   ['macOS', '/Users/test user', path.posix],
 ] as const) {
-  test(platform + ' 默认目录、子目录派生和独立覆盖', () => {
+  test(platform + ' derives default subdirectories and supports independent path overrides', () => {
     const env = resolveEnvironment({}, home, paths);
     assert.deepEqual(env, {
       AGENT_GATEWAY_HOME: paths.join(home, '.agent-gateway'),
@@ -45,20 +45,20 @@ for (const [platform, home, paths] of [
   });
 }
 
-test('拒绝无效端口', () => {
+test('Reject invalid ports', () => {
   for (const port of ['-1', '123abc', '65536', '1.1']) {
     assert.throws(() => resolveEnvironment({ AGENT_GATEWAY_CODEX_PORT: port }), /AGENT_GATEWAY_CODEX_PORT/);
   }
 });
 
-test('Windows Hook 为路径和带空格的参数加引号', () => {
+test('Windows hook quotes paths and arguments containing spaces', () => {
   const env = resolveEnvironment({}, 'C:\\Users\\Test User', path.win32);
   const command = hookCommand(env, 'win32', 'C:\\Program Files\\node.exe', 'D:\\Tool Kit\\scripts\\gateway-cli.js');
   assert.ok(command.startsWith('cmd.exe /d /s /c ""C:\\Program Files\\node.exe" "D:\\Tool Kit\\scripts\\gateway-cli.js"'));
   assert.ok(command.includes('"AGENT_GATEWAY_CODEX_HOME=C:\\Users\\Test User\\.agent-gateway\\codex"'));
 });
 
-test('Windows 计划任务直接运行服务入口，路径支持空格和反斜杠结尾', () => {
+test('The Windows task runs the server directly and accepts paths with spaces or trailing backslashes', () => {
   const args = windowsArguments(['D:\\Agent Gateway\\src\\server.js'], {
     AGENT_GATEWAY_HOME: 'D:\\', AGENT_GATEWAY_CODEX_PORT: '9111',
   });
@@ -82,21 +82,26 @@ function runScript(name, env, ...options) {
   });
 }
 
-test('重复注册 Hook 保留其他配置，目录与端口更新后仍只有一条', t => {
+test('Installing and updating both startup hooks preserves other handlers', t => {
   const { dir, env } = sandbox(t);
   const hooksPath = path.join(dir, '.codex', 'hooks.json');
   fs.mkdirSync(path.dirname(hooksPath));
   const original = { hooks: [{ type: 'command', command: 'echo existing' }] };
-  fs.writeFileSync(hooksPath, JSON.stringify({ hooks: { SessionStart: [original] } }));
+  const oldCommand = hookCommand(resolveEnvironment({ AGENT_GATEWAY_CODEX_PORT: '9000' }, dir));
+  const previous = { matcher: '', hooks: [{ type: 'command', command: oldCommand }] };
+  fs.writeFileSync(hooksPath, JSON.stringify({ hooks: { SessionStart: [previous, original], UserPromptSubmit: [original] } }));
   for (const port of ['9001', '9001', '9234']) {
     env.AGENT_GATEWAY_CODEX_PORT = port;
     env.AGENT_GATEWAY_MASTER_KEY = '8'.repeat(64);
     const result = runScript('install-hook', env);
     assert.equal(result.status, 0, result.stderr);
-    const entries = JSON.parse(fs.readFileSync(hooksPath, 'utf8')).hooks.SessionStart;
-    assert.equal(entries.length, 2);
-    assert.deepEqual(entries[0], original);
-    const command = entries[1].hooks[0].command;
+    const { SessionStart, UserPromptSubmit } = JSON.parse(fs.readFileSync(hooksPath, 'utf8')).hooks;
+    assert.equal(SessionStart.length, 2);
+    assert.equal(UserPromptSubmit.length, 2);
+    assert.deepEqual(SessionStart[1], original);
+    assert.deepEqual(UserPromptSubmit[0], original);
+    const command = SessionStart[0].hooks[0].command;
+    assert.equal(UserPromptSubmit[1].hooks[0].command, command);
     assert.ok(command.includes('AGENT_GATEWAY_CODEX_PORT=' + port));
     assert.ok(command.includes('AGENT_GATEWAY_CODEX_DB='));
     assert.doesNotMatch(command, /AGENT_GATEWAY_MASTER_KEY/);
@@ -107,7 +112,7 @@ test('重复注册 Hook 保留其他配置，目录与端口更新后仍只有�
   assert.equal(fs.readFileSync(hooksPath, 'utf8'), 'invalid JSON');
 });
 
-test('按需卸载只清理 Gateway 的 SessionStart 命令，重复卸载不写入文件', t => {
+test('Uninstall removes only the gateway startup hooks and leaves the file untouched on repeat', t => {
   const { dir, env } = sandbox(t);
   const file = path.join(dir, '.codex', 'hooks.json');
   assert.equal(runScript('install-hook', env, 'uninstall').status, 0);
@@ -117,6 +122,8 @@ test('按需卸载只清理 Gateway 的 SessionStart 命令，重复卸载不写
   const other = { type: 'command', command: 'echo unrelated' };
   const [gateway] = data.hooks.SessionStart;
   data.hooks.SessionStart.push({ matcher: 'resume', hooks: [gateway.hooks[0], other] });
+  assert.equal(data.hooks.UserPromptSubmit?.length, 1);
+  data.hooks.UserPromptSubmit.push({ hooks: [other] });
   data.hooks.Stop = [gateway];
   fs.writeFileSync(file, JSON.stringify(data));
   for (let i = 0; i < 2; i++) {
@@ -124,11 +131,12 @@ test('按需卸载只清理 Gateway 的 SessionStart 命令，重复卸载不写
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).hooks, {
       SessionStart: [{ matcher: 'resume', hooks: [other] }], Stop: [gateway],
+      UserPromptSubmit: [{ hooks: [other] }],
     });
   }
 });
 
-test('缺省路径不读取源码目录的配置，损坏配置拒绝启动且不回显内容', t => {
+test('Startup ignores configuration in the source directory and rejects corrupt configuration without exposing it', t => {
   const { dir, env } = sandbox(t);
   const codexHome = path.join(dir, '.agent-gateway', 'codex');
   fs.mkdirSync(codexHome, { recursive: true });
@@ -142,7 +150,7 @@ test('缺省路径不读取源码目录的配置，损坏配置拒绝启动且�
   assert.ok(result.stderr.includes(file));
   assert.equal(fs.readFileSync(file, 'utf8'), '{"api_key":"local-secret", bad}');
   const errors = fs.readFileSync(path.join(codexHome, 'logs', 'gateway.err.log'), 'utf8');
-  assert.match(errors, /配置读取失败/);
+  assert.match(errors, /Configuration read failed/);
   assert.doesNotMatch(errors, /local-secret/);
 });
 
@@ -156,7 +164,7 @@ async function freePort() {
   return String(address.port);
 }
 
-test('任务计划程序可通过前台入口传递独立配置、路径和端口', t => {
+test('Task Scheduler can pass a custom config, directory, and port to the foreground entry point', t => {
   const { dir, env } = sandbox(t);
   const config = path.join(dir, 'custom config.json');
   const home = path.join(dir, 'gw 日志');
@@ -168,7 +176,7 @@ test('任务计划程序可通过前台入口传递独立配置、路径和端�
   assert.ok(fs.readFileSync(path.join(home, 'logs/gateway.err.log'), 'utf8').includes(config));
 });
 
-test('后台启动、重复启动和已注册 Hook 共用网关，验证默认日志和配置位置', async t => {
+test('Background startup and registered hooks reuse one gateway with the expected log and database paths', async t => {
   const { dir, env } = sandbox(t);
   const port = await freePort();
   env.AGENT_GATEWAY_CODEX_PORT = port;
@@ -181,7 +189,7 @@ test('后台启动、重复启动和已注册 Hook 共用网关，验证默认�
   try {
     const base = 'http://127.0.0.1:' + port;
     const home = path.join(dir, '.agent-gateway', 'codex');
-    assert.match(fs.readFileSync(path.join(home, 'logs', 'gateway.log'), 'utf8'), /管理界面/);
+    assert.match(fs.readFileSync(path.join(home, 'logs', 'gateway.log'), 'utf8'), /Dashboard:/);
     assert.ok(fs.existsSync(path.join(home, 'logs', 'gateway.err.log')));
     assert.match(await (await fetch(base)).text(), /Agent Gateway/);
     const session = await login(base);
@@ -204,9 +212,10 @@ test('后台启动、重复启动和已注册 Hook 共用网关，验证默认�
     assert.equal(installed.status, 0, installed.stderr);
     const status = runScript('install-autostart', { ...env, AGENT_GATEWAY_CODEX_PORT: '1' }, 'status');
     assert.equal(status.status, 0, status.stderr);
-    assert.match(status.stdout, /SessionStart.*已注册/);
-    assert.match(status.stdout, /登录自启未安装/);
-    assert.ok(status.stdout.includes(base + ' 可访问'));
+    assert.match(status.stdout, /SessionStart registered/);
+    assert.match(status.stdout, /UserPromptSubmit registered/);
+    assert.match(status.stdout, /Login autostart is not installed/);
+    assert.ok(status.stdout.includes(base + ' reachable'));
     const hooks = JSON.parse(fs.readFileSync(path.join(dir, '.codex', 'hooks.json'), 'utf8')).hooks;
     const command = hooks.SessionStart[0].hooks[0].command;
     assert.ok(command.includes('AGENT_GATEWAY_CODEX_DB='));
@@ -223,7 +232,7 @@ test('后台启动、重复启动和已注册 Hook 共用网关，验证默认�
   }
 });
 
-test('Linux 登录自启支持更新、托管启动、状态查询与重复卸载', { skip: process.platform !== 'linux' }, async t => {
+test('Linux login autostart supports updates, managed startup, status, and repeat uninstall', { skip: process.platform !== 'linux' }, async t => {
   const { dir, env } = sandbox(t);
   const unit = path.join(dir, '.config', 'systemd/user/agent-gateway.service');
   const pidFile = path.join(dir, 'managed.pid');
@@ -279,13 +288,13 @@ esac
     await delay(100);
     const started = runScript('auto-start', env);
     assert.equal(started.status, 0, started.stderr);
-    assert.ok(fs.existsSync(pidFile), '已安装服务时应通过 systemd 拉起');
+    assert.ok(fs.existsSync(pidFile), 'The installed service should start through systemd');
     const status = runScript('install-autostart', { ...env, AGENT_GATEWAY_CODEX_PORT: '1' }, 'status');
     assert.equal(status.status, 0, status.stderr);
-    assert.match(status.stdout, /已启用/);
-    assert.match(status.stdout, /运行中/);
+    assert.match(status.stdout, /Login autostart is enabled/);
+    assert.match(status.stdout, /Managed service is running/);
     assert.ok(status.stdout.includes('127.0.0.1:' + env.AGENT_GATEWAY_CODEX_PORT));
-    assert.match(status.stdout, /可访问/);
+    assert.match(status.stdout, /reachable/);
     for (let i = 0; i < 2; i++) {
       const removed = runScript('install-autostart', env, 'uninstall');
       assert.equal(removed.status, 0, removed.stderr);
@@ -294,13 +303,15 @@ esac
     }
     fs.writeFileSync(unit, '# user service\n');
     for (const operation of ['install', 'uninstall']) {
-      assert.notEqual(runScript('install-autostart', env, operation).status, 0);
+      const conflict = runScript('install-autostart', env, operation);
+      assert.equal(conflict.status, 1);
+      assert.match(conflict.stderr, /A service with the same name is managed by another program/);
       assert.equal(fs.readFileSync(unit, 'utf8'), '# user service\n');
     }
   } finally { stopManaged(); }
 });
 
-test('macOS 安装脚本生成有效 plist 并传递自定义目录及端口', { skip: process.platform !== 'darwin' }, async t => {
+test('The macOS installer writes a valid plist with the custom directory and port', { skip: process.platform !== 'darwin' }, async t => {
   const { dir, env } = sandbox(t);
   // The stub records commands without registering anything with launchd.
   const fake = path.join(dir, 'launchctl');

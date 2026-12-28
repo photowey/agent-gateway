@@ -13,6 +13,7 @@ import { version } from '../package.json';
 import linux from '../scripts/autostart/linux';
 import macos from '../scripts/autostart/macos';
 import { windows } from '../scripts/autostart/windows';
+import { upgrade } from '../scripts/upgrade';
 
 type Environment = ReturnType<typeof launchEnvironment>;
 type ServiceAction = 'start' | 'status' | 'install' | 'uninstall';
@@ -24,12 +25,15 @@ const help = [
   '',
   '  serve                         Run in the foreground (default)',
   '  start                         Start in the background',
-  '  hook <install|uninstall>        Manage the Codex SessionStart hook',
+  '  import [config.json]          Import legacy configuration into a new SQLite database',
+  '  upgrade                      Install a newer release from npm',
+  '  hook <install|uninstall>        Manage Codex gateway startup hooks',
   '  autostart <install|uninstall|status>',
   '                                Manage system login startup',
   '  --help                        Show this help',
   '  --version                     Show the package version',
 ].join('\n');
+const importUsage = 'Usage: agent-gateway import [config.json]';
 
 const serverPath = path.join(__dirname, '..', 'src', 'server.js');
 const serverArgs = [serverPath];
@@ -43,14 +47,14 @@ function service(action: ServiceAction, env: Environment, running = false) {
     case 'linux': return linux(action, options);
     case 'darwin': return macos(action, options);
     case 'win32': return windows(action, options);
-    default: throw new Error('当前平台不支持登录自启 ' + process.platform);
+    default: throw new Error('Login autostart is not supported on ' + process.platform);
   }
 }
 
 // Confirm the gateway owns the port by probing its local health endpoint.
 function isRunning(port: number): Promise<boolean> {
   return new Promise((resolve, reject) => {
-    const busy = () => reject(new Error('端口 ' + port + ' 已被其他服务占用或网关未响应'));
+    const busy = () => reject(new Error('Port ' + port + ' is in use by another service or the gateway is unresponsive'));
     const req = http.get({ host: '127.0.0.1', port, path: '/healthz', agent: false }, res => {
       let body = '';
       res.on('data', chunk => {
@@ -81,13 +85,13 @@ async function start(env: Environment) {
   const port = Number(env.AGENT_GATEWAY_CODEX_PORT);
   const dir = env.AGENT_GATEWAY_CODEX_HOME;
   const address = 'http://127.0.0.1:' + port;
-  if (!port) throw new Error('后台启动需使用固定端口');
-  if (await isRunning(port)) return console.error('[gateway] 已运行 ' + address);
+  if (!port) throw new Error('Background startup requires a fixed port');
+  if (await isRunning(port)) return console.error('[gateway] Already running at ' + address);
   // Prefer the installed login service. Fall back to on-demand startup if the session cannot reach it.
   let managed = false;
   try { managed = service('start', env) === true; }
-  catch (err) { console.error('[gateway] 系统服务不可用，尝试后台启动 ' + (err as Error).message); }
-  if (managed && await waitForGateway(port)) return console.error('[gateway] 系统服务已启动 ' + address);
+  catch (err) { console.error('[gateway] System service unavailable, trying background startup. ' + (err as Error).message); }
+  if (managed && await waitForGateway(port)) return console.error('[gateway] System service started at ' + address);
   const files = logPaths(dir);
   fs.mkdirSync(files.directory, { recursive: true, mode: 0o700 });
   const child = spawn(process.execPath, serverArgs, {
@@ -96,22 +100,27 @@ async function start(env: Environment) {
   });
   await once(child, 'spawn');
   child.unref();
-  if (!await waitForGateway(port, child)) throw new Error('启动失败，请检查 ' + files.error);
-  console.error('[gateway] 启动成功 ' + address + (child.exitCode === null ? ' pid=' + child.pid : ''));
+  if (!await waitForGateway(port, child)) throw new Error('Startup failed. Check ' + files.error);
+  console.error('[gateway] Started at ' + address + (child.exitCode === null ? ' pid=' + child.pid : ''));
 }
 
 async function status(env: Environment) {
-  const { current } = readHook();
-  const hookPort = Number(current?.command.match(/['"]AGENT_GATEWAY_CODEX_PORT=(\d+)['"]/)?.[1]);
-  console.log(agent.name + ' SessionStart ' + (current ? '已注册' : '未注册'));
+  const { registrations } = readHook();
+  const ports = new Set<number>();
+  for (const { event, current } of registrations) {
+    const port = Number(current?.command.match(/['"]AGENT_GATEWAY_CODEX_PORT=(\d+)['"]/)?.[1]);
+    if (port) ports.add(port);
+    console.log(agent.name + ' ' + event + ' ' + (current ? 'registered' : 'not registered'));
+  }
   const state = service('status', env);
-  if (!state) console.log('登录自启未安装');
-  else console.log('登录自启' + (state.enabled ? '已启用' : '未启用') + '，托管进程' + (state.active ? '运行中' : '未运行'));
-  const ports = new Set([hookPort, state?.port].filter((port): port is number => Boolean(port)));
+  if (!state) console.log('Login autostart is not installed');
+  else console.log('Login autostart is ' + (state.enabled ? 'enabled' : 'disabled') +
+    '. Managed service is ' + (state.active ? 'running' : 'stopped'));
+  if (state?.port) ports.add(state.port);
   if (!ports.size) ports.add(Number(env.AGENT_GATEWAY_CODEX_PORT));
   for (const port of ports) {
     const healthy = port && await isRunning(port);
-    console.log('http://127.0.0.1:' + port + (healthy ? ' 可访问' : ' 未运行'));
+    console.log('http://127.0.0.1:' + port + (healthy ? ' reachable' : ' not running'));
   }
 }
 
@@ -119,20 +128,33 @@ async function autostart(action: string, env: Environment) {
   if (action === 'status') return status(env);
   if (action === 'uninstall') {
     service('uninstall', env);
-    return console.error('[gateway] 已取消登录自启');
+    return console.error('[gateway] Login autostart removed');
   }
-  if (action !== 'install') throw new Error('登录自启支持 install、uninstall 或 status');
+  if (action !== 'install') throw new Error('Autostart supports install, uninstall, or status');
   const port = Number(env.AGENT_GATEWAY_CODEX_PORT);
-  if (!port) throw new Error('登录自启需使用固定端口');
+  if (!port) throw new Error('Login autostart requires a fixed port');
   const running = await isRunning(port);
   service('install', env, running);
-  if (!await waitForGateway(port)) throw new Error('登录自启已注册，网关尚未就绪，请检查服务状态和日志');
-  console.error('[gateway] 已启用登录自启 http://127.0.0.1:' + port);
+  if (!await waitForGateway(port)) throw new Error('Login autostart is registered, but the gateway is not ready. Check the service status and logs.');
+  console.error('[gateway] Login autostart enabled at http://127.0.0.1:' + port);
+}
+
+async function importConfig(args: string[], env: Environment) {
+  const [file, extra] = args.filter(arg => !/^AGENT_GATEWAY_[A-Z_]+=/.test(arg));
+  if (extra === undefined && (file === '--help' || file === '-h')) return console.log(importUsage);
+  if (extra !== undefined || file === '' || file?.startsWith('-')) throw new Error(importUsage);
+  const dbPath = env.AGENT_GATEWAY_CODEX_DB;
+  const configPath = file === undefined ? env.AGENT_GATEWAY_CODEX_CONFIG : path.resolve(file);
+  const authPath = path.join(path.dirname(configPath), 'web-auth.json');
+  const { openGatewayDatabase } = await import('../src/config/database.js');
+  openGatewayDatabase({ dbPath, configPath, authPath, requireLegacyImport: true }).close();
+  console.log('Imported %s into %s', configPath, dbPath);
 }
 
 async function main([action, ...args]: string[]) {
   if (action === '--help' || action === '-h') return console.log(help);
   if (action === '--version' || action === '-v') return console.log(version);
+  if (action === 'upgrade') return upgrade(args);
   if (!action || action === 'serve') {
     const { main: serve } = await import('../src/server.js');
     return serve(args);
@@ -141,12 +163,13 @@ async function main([action, ...args]: string[]) {
   const operation = args.find(arg => !arg.startsWith('AGENT_GATEWAY_')) || 'install';
   switch (action) {
     case 'start': return start(env);
+    case 'import': return importConfig(args, env);
     case 'hook':
     case 'install-hook':
-      if (!['install', 'uninstall'].includes(operation)) throw new Error('Hook 支持 install 或 uninstall');
+      if (!['install', 'uninstall'].includes(operation)) throw new Error('Hook supports install or uninstall');
       return manageHook(env, operation === 'uninstall');
     case 'install-macos':
-      if (process.platform !== 'darwin') throw new Error('launchd 仅适用于 macOS');
+      if (process.platform !== 'darwin') throw new Error('launchd is only available on macOS');
       return autostart(operation, env);
     case 'autostart': return autostart(operation, env);
     default: throw new Error('Unknown command: ' + action + '\n' + help);

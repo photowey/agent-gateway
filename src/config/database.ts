@@ -43,7 +43,7 @@ function codedError(err: unknown) {
 function connect({ dbPath, configPath, authPath }: DatabaseOptions) {
   const sqliteFiles = [dbPath, masterKeyDatabasePath(dbPath)].map(file => path.resolve(file));
   if ([configPath, authPath].some(file => sqliteFiles.includes(path.resolve(file)))) {
-    throw new StorageError('SQLite 数据库路径必须与旧 JSON 文件路径不同');
+    throw new StorageError('The SQLite database must use a different path from the legacy JSON file');
   }
   fs.mkdirSync(path.dirname(dbPath), { recursive: true, mode: 0o700 });
   try { fs.closeSync(fs.openSync(dbPath, 'wx', 0o600)); }
@@ -64,7 +64,7 @@ function userVersion(db: DatabaseSync) {
 
 function validateUninitializedSchema(db: DatabaseSync, dbPath: string) {
   if (db.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' LIMIT 1").get()) {
-    throw new StorageError('数据库包含未识别的表 ' + dbPath);
+    throw new StorageError('Database contains unrecognized tables: ' + dbPath);
   }
 }
 
@@ -83,8 +83,8 @@ export function provisionGatewayMasterKey(options: DatabaseOptions) {
   } finally { db.close(); }
 }
 
-export function openGatewayDatabase(options: DatabaseOptions) {
-  const { dbPath, configPath, authPath } = options;
+export function openGatewayDatabase(options: DatabaseOptions & { requireLegacyImport?: boolean }) {
+  const { dbPath, configPath, authPath, requireLegacyImport } = options;
   let connection: DatabaseSync | undefined;
 
   try {
@@ -141,10 +141,13 @@ export function openGatewayDatabase(options: DatabaseOptions) {
     transaction(db, () => {
       // Another process may have imported the files while this one waited for the write lock.
       if (userVersion(db) !== 0) {
+        if (requireLegacyImport) {
+          throw new StorageError('Database at ' + dbPath + ' is already initialized. Set AGENT_GATEWAY_CODEX_DB to a new path to import there.');
+        }
         keyStorage = createKeyStorage(readMasterKey(db, dbPath));
         return;
       }
-      const config = readLegacyConfig(configPath);
+      const config = readLegacyConfig(configPath, requireLegacyImport);
       const credentials = readLegacyCredentials(authPath);
       keyStorage = createKeyStorage(readMasterKey(db, dbPath));
       db.exec(schema);
@@ -157,7 +160,7 @@ export function openGatewayDatabase(options: DatabaseOptions) {
       return transaction(db, () => {
         const version = dataVersion();
         const settings = db.prepare('SELECT * FROM gateway_settings WHERE id = 1').get() as SettingsRow | undefined;
-        if (!settings) throw new StorageError('SQLite 数据库缺少网关设置 ' + dbPath);
+        if (!settings) throw new StorageError('SQLite database is missing gateway settings: ' + dbPath);
         const rows = db.prepare(
           'SELECT u.*, k.encryption_key_id, k.ciphertext, k.nonce, k.auth_tag ' +
           'FROM upstreams u LEFT JOIN upstream_api_keys k ON k.upstream_id = u.id ORDER BY u.sort_order',
@@ -192,7 +195,7 @@ export function openGatewayDatabase(options: DatabaseOptions) {
       },
       readCredentials(): WebCredentials {
         const row = readCredential.get();
-        if (!row) throw new StorageError('SQLite 数据库缺少 Web 账号 ' + dbPath);
+        if (!row) throw new StorageError('SQLite database is missing the dashboard account: ' + dbPath);
         return {
           username: String(row.username), salt: String(row.salt_hex), hash: String(row.password_hash_hex),
           usesDefaultPassword: !!row.uses_default_password,
@@ -206,7 +209,7 @@ export function openGatewayDatabase(options: DatabaseOptions) {
   } catch (err) {
     connection?.close();
     if (err instanceof StorageError) throw err;
-    throw new StorageError('[配置读取失败] 无法初始化 SQLite ' + dbPath + ' (' + codedError(err) + ')');
+    throw new StorageError('[Configuration read failed] Could not initialize SQLite database ' + dbPath + ' (' + codedError(err) + ')');
   }
 }
 

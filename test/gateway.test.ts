@@ -23,7 +23,7 @@ async function waitFor(check) {
     if (await check()) return;
     await delay(20);
   }
-  assert.fail('等待网关状态变化超时');
+  assert.fail('Timed out waiting for the gateway state to change');
 }
 
 // Isolate tests from user upstreams and keys with a separate process, an assigned port, and temporary configuration.
@@ -102,7 +102,7 @@ const ok = (_, res) => res.end('ok');
 const down = (_, res) => res.writeHead(503).end('unavailable');
 const disconnect = (_, res) => res.destroy();
 
-test('5xx 后切换，成功上游成为新的首选并持久化', async t => {
+test('After a 5xx, the successful fallback becomes the persisted active upstream', async t => {
   const g = await gateway(t, [down, ok]);
   const res = await g.request('/v1/responses', json({ input: 'hi' }));
   assert.equal(await res.text(), 'ok');
@@ -139,7 +139,7 @@ test('Log retention defaults to 1000 and can be changed from the management API'
   for (let i = 0; i < 5; i++) assert.equal((await g.request('/v1/models')).status, 200);
   const logs = await (await g.request('/api/logs?n=1000')).json();
   assert.equal(logs.length, 3);
-  assert.match(logs.at(-1).msg, /\[完成\]/);
+  assert.match(logs.at(-1).msg, /\[Completed\]/);
   const logsFolder = path.join(path.dirname(g.file), 'logs');
   assert.ok(fs.existsSync(path.join(logsFolder, 'gateway.log.1')));
   const active = fs.readFileSync(path.join(logsFolder, 'gateway.log'), 'utf8');
@@ -180,15 +180,15 @@ test('Overview reports finalized HTTP responses without counting failover attemp
   assert.equal((await requestStats()).total, 0);
 });
 
-test('Request statistics distinguish time ranges, redirects, and non-completion lines', () => {
+test('Request statistics cover both log formats and distinguish time ranges, redirects, and non-completion lines', () => {
   const now = new Date('2026-12-28T12:00:15').getTime();
   const entries = [
     { time: '2026-12-27 11:30:00', msg: '[完成] Primary 200 首包=50ms 总计=80ms' },
     { time: '2026-12-28 10:05:00', msg: '[完成] Primary 503 首包=150ms 总计=250ms' },
-    { time: '2026-12-28 11:12:00', msg: '[完成] Backup 307 首包=10ms 总计=15ms' },
-    { time: '2026-12-28 12:00:15', msg: '[完成] Primary 204 首包=50ms 总计=55ms | 输入:70 命中:30 输出:1' },
+    { time: '2026-12-28 11:12:00', msg: '[Completed] Backup 307 first_byte=10ms total=15ms' },
+    { time: '2026-12-28 12:00:15', msg: '[Completed] Primary 204 first_byte=50ms total=55ms | input:70 cached:30 output:1' },
     { time: '2026-12-28 12:00:15', msg: '[转发] Backup | local test' },
-    { time: '2026-12-28 12:05:00', msg: '[完成] Backup 500 首包=4ms 总计=8ms' },
+    { time: '2026-12-28 12:05:00', msg: '[Completed] Backup 500 first_byte=4ms total=8ms' },
   ];
   const hourly = summarizeRequests(entries, '1h', now);
   const daily = summarizeRequests(entries, '24h', now);
@@ -204,7 +204,7 @@ test('Request statistics distinguish time ranges, redirects, and non-completion 
 });
 
 for (const settings of [{ mode: 'manual' }, { auto_failover: false }]) {
-  test('关闭切换时只请求当前上游 ' + JSON.stringify(settings), async t => {
+  test('Only the active upstream receives requests when failover is off ' + JSON.stringify(settings), async t => {
     const g = await gateway(t, [disconnect, ok], settings);
     const res = await g.request('/v1/models');
     assert.equal(res.status, 502);
@@ -212,7 +212,7 @@ for (const settings of [{ mode: 'manual' }, { auto_failover: false }]) {
   });
 }
 
-test('保留查询参数，原样传输二进制内容，正常请求不写配置', async t => {
+test('Proxying preserves query parameters and binary bodies without writing configuration', async t => {
   const g = await gateway(t, [ok]);
   const before = fs.readFileSync(g.file);
   const data = Buffer.from([0xff, 0x00, 0x80, 0x01]);
@@ -223,7 +223,7 @@ test('保留查询参数，原样传输二进制内容，正常请求不写配�
   assert.deepEqual(fs.readFileSync(g.file), before);
 });
 
-test('只注入缓存键时也可回退，使用原始请求体重试一次', async t => {
+test('A rejected injected cache key triggers one retry with the original request body', async t => {
   const g = await gateway(t, [(_, res, call) => {
     if (JSON.parse(call.body).prompt_cache_key) res.writeHead(422).end('unsupported');
     else res.end('ok');
@@ -235,7 +235,7 @@ test('只注入缓存键时也可回退，使用原始请求体重试一次', as
   assert.equal(g.calls[1].body.toString(), body);
 });
 
-test('断点注入只修改 user，回退保留客户端自己的缓存键', async t => {
+test('Breakpoint injection changes only user messages and the retry preserves the client cache key', async t => {
   const g = await gateway(t, [(_, res, call) => {
     if (call.body.includes('prompt_cache_breakpoint')) res.writeHead(400).end('unsupported');
     else res.end('ok');
@@ -252,7 +252,7 @@ test('断点注入只修改 user，回退保留客户端自己的缓存键', asy
   assert.deepEqual(JSON.parse(g.calls[1].body.toString('utf8')), body);
 });
 
-test('成功请求不重写配置，日志不记录 instructions 和客户端缓存键原文', async t => {
+test('Successful requests leave configuration unchanged and omit raw instructions and cache keys from logs', async t => {
   const g = await gateway(t, [ok]);
   const before = fs.statSync(g.file);
   const body = { model: 'test', instructions: 'private-instructions', prompt_cache_key: 'private-key' };
@@ -264,7 +264,7 @@ test('成功请求不重写配置，日志不记录 instructions 和客户端缓
   assert.doesNotMatch(logs, /private-instructions|private-key|local-test-token/);
 });
 
-test('所有上游返回 5xx 时透传末站错误，不改变活跃站', async t => {
+test('When every upstream returns 5xx, the last response is relayed and the active upstream stays the same', async t => {
   const g = await gateway(t, [down, (_, res) => res.writeHead(502, { 'retry-after': '5' }).end('last')]);
   const res = await g.request('/v1/models');
   assert.equal(res.status, 502);
@@ -275,7 +275,7 @@ test('所有上游返回 5xx 时透传末站错误，不改变活跃站', async 
   assert.deepEqual(cfg.upstreams.map(u => u.fail_count), [1, 1]);
 });
 
-test('4xx 不切换，无注入时不重试，备用站 4xx 不晋升', async t => {
+test('A 4xx without injection triggers no retry and a fallback 4xx stays inactive', async t => {
   const g = await gateway(t, [down, (_, res) => res.writeHead(400).end('invalid'), ok]);
   const body = { input: 'text', prompt_cache_key: 'own' };
   const res = await g.request('/responses', json(body));
@@ -285,7 +285,7 @@ test('4xx 不切换，无注入时不重试，备用站 4xx 不晋升', async t 
   assert.equal((await g.config()).active, 'u0');
 });
 
-test('兼容重试失败后继续故障转移，每个上游至多回退一次', async t => {
+test('Failover continues after a rejected compatibility retry, with at most one retry per upstream', async t => {
   const rejectKey = (_, res, call) => {
     if (JSON.parse(call.body).prompt_cache_key) res.writeHead(400).end();
     else if (call.id === 'u0') res.destroy();
@@ -297,7 +297,7 @@ test('兼容重试失败后继续故障转移，每个上游至多回退一次',
   assert.equal((await g.config()).active, 'u1');
 });
 
-test('非创建请求、JSON 基本类型和非 JSON 字节均原样转发', async t => {
+test('Other request paths, JSON primitives, and non-JSON bodies are forwarded unchanged', async t => {
   const g = await gateway(t, [ok], { inject_breakpoint: true });
   for (const [url, body] of [
     ['/v1/responses/compact', '{ "model": "gpt-5.6" }'],
@@ -310,16 +310,18 @@ test('非创建请求、JSON 基本类型和非 JSON 字节均原样转发', asy
   }
 });
 
-test('首包超时关闭上游并切换', async t => {
+test('A first-byte timeout closes the upstream connection and triggers failover', async t => {
   let closed = false;
   const g = await gateway(t, [(_, res) => res.once('close', () => { closed = true; }), ok]);
   await g.request('/api/upstreams/u0', { ...json({ timeout_ms: 60 }), method: 'PUT' });
   assert.equal(await (await g.request('/responses')).text(), 'ok');
   await waitFor(() => closed);
-  assert.equal((await g.config()).active, 'u1');
+  const config = await g.config();
+  assert.equal(config.active, 'u1');
+  assert.equal(config.upstreams[0].last_error, 'Upstream timed out (60ms)');
 });
 
-test('客户端在首包前取消，停止转发且不记为上游故障', async t => {
+test('Canceling before the first byte stops forwarding without recording an upstream failure', async t => {
   let closed = false;
   const g = await gateway(t, [(_, res) => res.once('close', () => { closed = true; }), ok]);
   const controller = new AbortController();
@@ -334,7 +336,7 @@ test('客户端在首包前取消，停止转发且不记为上游故障', async
   assert.equal(cfg.active, 'u0');
 });
 
-test('SSE 首段立即到达，分块 token 统计正确且手动切换优先', async t => {
+test('SSE streams immediately, counts tokens across chunks, and preserves a manual switch', async t => {
   let finish;
   const first = 'event: response.created\ndata: {"usage":{"input_tokens":0}}\n\n';
   const rest = 'event: response.completed\ndata: {"usage":{"input_tokens":456,"cached_tokens":123,"output_tokens":7}}\n\n';
@@ -363,10 +365,10 @@ test('SSE 首段立即到达，分块 token 统计正确且手动切换优先', 
   }
   assert.equal(remaining, rest);
   assert.equal((await g.config()).active, 'u2');
-  assert.match(await (await g.request('/api/logs')).text(), /输入:456 命中:123 输出:7/);
+  assert.match(await (await g.request('/api/logs')).text(), /input:456 cached:123 output:7/);
 });
 
-test('SSE 中途断开不重放且不晋升', async t => {
+test('An interrupted SSE stream is not replayed or promoted', async t => {
   const g = await gateway(t, [down, (_, res) => {
     res.writeHead(200, { 'content-type': 'text/event-stream' });
     res.write('data: partial\n\n');
@@ -380,7 +382,7 @@ test('SSE 中途断开不重放且不晋升', async t => {
   assert.equal(cfg.upstreams[1].fail_count, 1);
 });
 
-test('流中明确的失败事件不视为成功', async t => {
+test('An explicit SSE failure event records an upstream failure', async t => {
   const g = await gateway(t, [down, (_, res) => {
     res.writeHead(200, { 'content-type': 'text/event-stream' });
     res.end('event: response.failed\ndata: {"type":"response.failed"}\n\n');
@@ -392,7 +394,7 @@ test('流中明确的失败事件不视为成功', async t => {
   assert.equal(cfg.upstreams[1].fail_count, 1);
 });
 
-test('管理接口拒绝无效参数，写入失败不更改内存配置', async t => {
+test('The management API rejects invalid input and preserves in-memory configuration on write failure', async t => {
   const g = await gateway(t, [ok, ok]);
   const original = await g.config();
   assert.equal(original.upstreams[0].api_key, 'loca****en-0');
@@ -427,7 +429,7 @@ test('An authenticated local administrator can reveal one upstream API key', asy
   assert.deepEqual(await response.json(), { api_key: 'local-test-token-0' });
 });
 
-test('手动模式停用活跃站后不隐式路由到其他站，编辑保留 key', async t => {
+test('Disabling the active upstream in manual mode stops routing and preserves its API key', async t => {
   const g = await gateway(t, [ok, ok], { mode: 'manual' });
   assert.equal((await g.request('/api/upstreams/u0', { ...json({ enabled: false }), method: 'PUT' })).status, 200);
   assert.equal((await g.request('/api/upstreams/u0/activate', json({}))).status, 400);
@@ -439,8 +441,11 @@ test('手动模式停用活跃站后不隐式路由到其他站，编辑保留 k
   if (process.platform !== 'win32') assert.equal(fs.statSync(g.file).mode & 0o777, 0o600);
 });
 
-test('拒绝过大的管理请求，健康检查异常不保存上游返回的原文', async t => {
-  const g = await gateway(t, [(_, res) => res.writeHead(401).end('local-test-token-0')]);
+test('The management API rejects oversized requests and failed probes do not store raw upstream responses', async t => {
+  const g = await gateway(t, [
+    (_, res) => res.writeHead(401).end('local-test-token-0'),
+    (_, res) => res.end('x'.repeat(100001)),
+  ]);
   const large = await g.request('/api/settings', { method: 'POST', body: 'x'.repeat(1024 * 1024 + 1) });
   assert.equal(large.status, 413);
   const check = await (await g.request('/api/upstreams/u0/test', json({}))).json();
@@ -448,9 +453,13 @@ test('拒绝过大的管理请求，健康检查异常不保存上游返回的�
   assert.equal(check.status, 401);
   assert.doesNotMatch(check.detail, /local-test-token/);
   assert.doesNotMatch(JSON.stringify(await g.config()), /local-test-token/);
+
+  const oversized = await (await g.request('/api/upstreams/u1/test', json({}))).json();
+  assert.equal(oversized.ok, false);
+  assert.equal(oversized.detail, 'Test response is too large');
 });
 
-test('多个并发请求中先完成的切换不阻止其他请求从 5xx 恢复', async t => {
+test('Concurrent requests can recover from 5xx even after one request switches the active upstream', async t => {
   let release;
   const g = await gateway(t, [(_, res, call) => {
     if (call.url.includes('slow')) release = () => down(null, res);
@@ -466,7 +475,7 @@ test('多个并发请求中先完成的切换不阻止其他请求从 5xx 恢复
   assert.equal((await g.config()).active, 'u1');
 });
 
-test('流开始后空闲超时中止连接，不尝试其他上游', async t => {
+test('An idle timeout during streaming closes the connection without trying another upstream', async t => {
   const g = await gateway(t, [(_, res) => {
     res.writeHead(200, { 'content-type': 'text/event-stream' });
     res.write('data: started\n\n');

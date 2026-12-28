@@ -22,10 +22,10 @@ function main(args = process.argv.slice(2)) {
 
   server.on('error', err => {
     if (err.code === 'EADDRINUSE') {
-      output.log('[gateway] 端口 ' + port + ' 已被占用，本实例退出');
+      output.log('[gateway] Port ' + port + ' is already in use. Exiting.');
       return;
     }
-    output.error('[gateway] 服务错误 ' + err.message);
+    output.error('[gateway] Server error: ' + err.message);
     process.exitCode = 1;
   });
 

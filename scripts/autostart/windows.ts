@@ -26,7 +26,7 @@ function windows(action, { env, serverPath, running }) {
   } catch (err) {
     const failure = err as NodeJS.ErrnoException & { stderr?: string; status?: number };
     const detail = failure.stderr?.trim().split(/\r?\n/)[0] || failure.code || failure.status || failure.message;
-    throw new Error('Windows 任务计划程序操作失败 ' + detail, { cause: err });
+    throw new Error('Windows Task Scheduler operation failed: ' + detail, { cause: err });
   }
 }
 

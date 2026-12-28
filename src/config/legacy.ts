@@ -22,17 +22,20 @@ function readLegacyJson(file: string) {
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
     // JSON parser errors can include secrets from the source file.
-    throw new StorageError('[配置读取失败] 请检查旧文件内容和权限 ' + file);
+    throw new StorageError('[Configuration read failed] Check the legacy file contents and permissions: ' + file);
   }
 }
 
-export function readLegacyConfig(file: string): GatewayConfig {
+export function readLegacyConfig(file: string, requireFile = false): GatewayConfig {
   const data = readLegacyJson(file);
-  if (!data) return defaultConfig();
+  if (!data) {
+    if (requireFile) throw new StorageError('Legacy config file not found at ' + file);
+    return defaultConfig();
+  }
   if (data.upstreams !== undefined && (!Array.isArray(data.upstreams) ||
     data.upstreams.some(up => !up || typeof up.id !== 'string' || typeof up.base_url !== 'string' ||
       (up.api_key !== undefined && typeof up.api_key !== 'string')))) {
-    throw new StorageError('[配置读取失败] 旧配置结构不正确 ' + file);
+    throw new StorageError('[Configuration read failed] Invalid legacy configuration structure: ' + file);
   }
   const config: GatewayConfig = {
     ...defaultConfig(), ...data,
@@ -47,7 +50,7 @@ export function readLegacyCredentials(file: string): WebCredentials {
   if (record) {
     if (typeof record.salt !== 'string' || !/^[\da-f]{32}$/.test(record.salt) ||
       typeof record.hash !== 'string' || !/^[\da-f]{128}$/.test(record.hash)) {
-      throw new StorageError('[配置读取失败] 旧 Web 登录数据格式不正确 ' + file);
+      throw new StorageError('[Configuration read failed] Invalid legacy dashboard credentials: ' + file);
     }
     return { username: WEB_USERNAME, salt: record.salt, hash: record.hash, usesDefaultPassword: false };
   }

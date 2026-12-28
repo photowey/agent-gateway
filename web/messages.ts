@@ -168,20 +168,25 @@ export const messages = {
   requestFailed: ['请求失败（HTTP {status}）', 'Request failed (HTTP {status})'],
 } as const;
 
-// Existing gateway log tags are also read from files written by older versions.
-export const logTags: Readonly<Record<string, { en: string; tone?: 'error' | 'success' }>> = {
-  '失败': { en: 'Failure', tone: 'error' },
-  '完成': { en: 'Completed', tone: 'success' },
-  '上游错误': { en: 'Upstream error', tone: 'error' },
-  '请求处理失败': { en: 'Request failed', tone: 'error' },
-  '配置保存失败': { en: 'Save failed', tone: 'error' },
-  '兼容性': { en: 'Compatibility' },
-  '自动切换': { en: 'Auto switch' },
-  '客户端断开': { en: 'Client disconnected', tone: 'error' },
-  '转发': { en: 'Forwarded' },
-  '编辑上游': { en: 'Upstream edited' },
-  '新增上游': { en: 'Upstream added' },
-  '设置更新': { en: 'Settings updated' },
-  '手动切换': { en: 'Manual switch' },
-  '删除上游': { en: 'Upstream deleted' },
-};
+type LogCategory = { 'zh-CN': string; en: string; tone?: 'error' | 'success' };
+
+const logCategories: LogCategory[] = [
+  { 'zh-CN': '失败', en: 'Failure', tone: 'error' },
+  { 'zh-CN': '完成', en: 'Completed', tone: 'success' },
+  { 'zh-CN': '上游错误', en: 'Upstream error', tone: 'error' },
+  { 'zh-CN': '请求处理失败', en: 'Request failed', tone: 'error' },
+  { 'zh-CN': '配置保存失败', en: 'Save failed', tone: 'error' },
+  { 'zh-CN': '兼容性', en: 'Compatibility' },
+  { 'zh-CN': '自动切换', en: 'Auto switch' },
+  { 'zh-CN': '客户端断开', en: 'Client disconnected', tone: 'error' },
+  { 'zh-CN': '转发', en: 'Forwarded' },
+  { 'zh-CN': '编辑上游', en: 'Upstream edited' },
+  { 'zh-CN': '新增上游', en: 'Upstream added' },
+  { 'zh-CN': '设置更新', en: 'Settings updated' },
+  { 'zh-CN': '手动切换', en: 'Manual switch' },
+  { 'zh-CN': '删除上游', en: 'Upstream deleted' },
+];
+// Accept tags from both current and previously persisted log entries.
+export const logTags: ReadonlyMap<string, LogCategory> = new Map(
+  logCategories.flatMap(category => [[category.en, category], [category['zh-CN'], category]]),
+);

@@ -15,7 +15,7 @@ function isLocalManagementRequest(req) {
 async function serveIndex(res, indexPath) {
   let page;
   try { page = await readFile(indexPath); }
-  catch { return sendError(res, 404, '未找到 index.html，代理功能仍然可用'); }
+  catch { return sendError(res, 404, 'index.html was not found. The proxy is still available.'); }
   res.writeHead(200, {
     'content-type': 'text/html; charset=utf-8',
     'cache-control': 'no-store',
@@ -27,7 +27,7 @@ async function serveIndex(res, indexPath) {
 function createRouter({ indexPath, loginPath, adapter, auth, handleApi, handleProxy, logger }) {
   async function dispatch(req, res) {
     let url;
-    try { url = new URL(req.url, 'http://' + HOST); } catch { return sendError(res, 400, 'URL 格式错误'); }
+    try { url = new URL(req.url, 'http://' + HOST); } catch { return sendError(res, 400, 'Invalid URL'); }
     if (req.method === 'GET' && url.pathname === '/healthz') {
       return sendJson(res, 200, { service: adapter.healthService });
     }
@@ -49,7 +49,7 @@ function createRouter({ indexPath, loginPath, adapter, auth, handleApi, handlePr
       res.setHeader('connection', 'close');
       req.resume();
       if (api) return sendManagementError(res, 413, 'bodyTooLarge');
-      return sendError(res, 413, '请求体过大');
+      return sendError(res, 413, 'Request body is too large');
     }
     if (res.destroyed) return;
     if (authRoute) return auth.handle(req, res, url.pathname, raw);
@@ -59,10 +59,10 @@ function createRouter({ indexPath, loginPath, adapter, auth, handleApi, handlePr
   return function handleRequest(req, res) {
     dispatch(req, res).catch(err => {
       if (res.destroyed) return;
-      logger.log('[请求处理失败] ' + (err.code || err.name));
+      logger.log('[Request failed] ' + (err.code || err.name));
       if (res.headersSent) res.destroy();
       else if (req.url?.startsWith('/api/')) sendManagementError(res, 500, 'requestProcessingFailed');
-      else sendError(res, 500, '网关处理请求失败');
+      else sendError(res, 500, 'The gateway could not process the request');
     });
   };
 }

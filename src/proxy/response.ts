@@ -34,8 +34,8 @@ async function relayResponse(upRes, clientRes) {
 
 function formatUsage(usage: Usage) {
   if (usage.cached_tokens == null) return '';
-  return ' | 输入:' + (usage.input_tokens ?? usage.prompt_tokens ?? '-') + ' 命中:' + usage.cached_tokens +
-    ' 输出:' + (usage.output_tokens ?? usage.completion_tokens ?? '-');
+  return ' | input:' + (usage.input_tokens ?? usage.prompt_tokens ?? '-') + ' cached:' + usage.cached_tokens +
+    ' output:' + (usage.output_tokens ?? usage.completion_tokens ?? '-');
 }
 
 export { relayResponse, formatUsage };

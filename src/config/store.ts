@@ -13,10 +13,10 @@ function createConfigStore(database: GatewayDatabase, log: (line: string) => voi
       if (saved) current = next;
       else {
         ({ config: current, version } = database.readSnapshot());
-        log('[配置保存失败] 配置已在其他连接中更新，请重试');
+        log('[Save failed] Configuration changed in another connection. Try again.');
       }
     } catch (err) {
-      log('[配置保存失败] ' + ((err as NodeJS.ErrnoException).code || 'SQLITE_WRITE_FAILED'));
+      log('[Save failed] ' + ((err as NodeJS.ErrnoException).code || 'SQLITE_WRITE_FAILED'));
       return false;
     }
     if (healthTimer) clearTimeout(healthTimer);
@@ -38,7 +38,7 @@ function createConfigStore(database: GatewayDatabase, log: (line: string) => voi
     up.fail_count = error ? (up.fail_count || 0) + 1 : 0;
     up.last_error = error;
     up.last_error_at = error ? Date.now() : null;
-    if (error) log('[失败] ' + up.name + ' ' + error + ' (连续失败 ' + up.fail_count + ' 次)');
+    if (error) log('[Failure] ' + up.name + ' ' + error + ' (consecutive failures: ' + up.fail_count + ')');
     if (!healthTimer) healthTimer = setTimeout(flush, 1000).unref();
   }
 

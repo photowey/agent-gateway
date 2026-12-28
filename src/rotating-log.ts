@@ -47,7 +47,7 @@ function createRotatingLog(file: string, getLimit: () => number) {
       reported = false;
     } catch (err) {
       entries = undefined;
-      if (!reported) console.error('[gateway] 写入日志失败 ' + file + ' (' + (err as NodeJS.ErrnoException).code + ')');
+      if (!reported) console.error('[gateway] Could not write log ' + file + ' (' + (err as NodeJS.ErrnoException).code + ')');
       reported = true;
     }
   }

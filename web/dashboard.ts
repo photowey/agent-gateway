@@ -81,8 +81,8 @@ async function saveSetting<Key extends keyof Settings>(key: Key, value: Settings
 function logLine(entry: LogEntry) {
   const match = /^\[([^\]]+)\]\s*(.*)$/.exec(entry.msg);
   const tag = match?.[1];
-  const category = tag && Object.hasOwn(logTags, tag) ? logTags[tag] : undefined;
-  const type = tag ? (getLocale() === 'en' ? category?.en ?? tag : tag) : t('systemLog');
+  const category = tag ? logTags.get(tag) : undefined;
+  const type = category ? category[getLocale()] : tag ?? t('systemLog');
   const msg = match?.[2] ?? entry.msg;
   const style = category?.tone ?? (/HTTP 5\d\d/.test(entry.msg) ? 'error' : '');
   return '<div class="log-line ' + style + '"><time title="' + esc(entry.time) + '">' + esc(entry.time.slice(-8)) +

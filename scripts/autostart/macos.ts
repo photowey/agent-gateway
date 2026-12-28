@@ -15,7 +15,7 @@ export default function macos(action, { env, serverPath }) {
   if (!previous && action !== 'install') return null;
   const old = previous && JSON.parse(execFileSync('plutil', ['-convert', 'json', '-o', '-', file], { encoding: 'utf8' }));
   if (old && (old.Label !== label || !old.EnvironmentVariables?.AGENT_GATEWAY_CODEX_PORT)) {
-    throw new Error('同名服务由其他程序管理 ' + file);
+    throw new Error('A service with the same name is managed by another program: ' + file);
   }
   const state = spawnSync('launchctl', ['print', target], { encoding: 'utf8' });
   if (state.error) throw state.error;

@@ -32,7 +32,7 @@ async function close(server) {
   await closed;
 }
 
-test('同进程两个实例各自管理配置、页面和日志', async t => {
+test('Two gateways in one process keep separate configuration, dashboards, and logs', async t => {
   const home = workspace(t);
   const other = path.join(home, 'other');
   fs.writeFileSync(path.join(home, 'index.html'), '<h1>custom</h1>');
@@ -75,18 +75,18 @@ test('同进程两个实例各自管理配置、页面和日志', async t => {
   }
 });
 
-test('配置错误只影响当前实例，不退出宿主进程或泄漏配置内容', t => {
+test('Invalid configuration affects only its gateway and does not exit the host or expose secrets', t => {
   const home = workspace(t);
   fs.writeFileSync(path.join(home, 'config.json'), 'private-content');
   assert.throws(() => createGateway({ home }), err => {
     assert.ok(err instanceof Error);
-    assert.match(err.message, /配置读取失败/);
+    assert.match(err.message, /Configuration read failed/);
     assert.doesNotMatch(err.message, /private-content/);
     return true;
   });
 });
 
-test('合并健康状态变更时保持路由引用，忽略已删除上游的迟到结果', t => {
+test('Health updates preserve the routing snapshot and ignore late results for removed upstreams', t => {
   const home = workspace(t);
   const dbPath = path.join(home, 'app.db');
   const database = openGatewayDatabase({

@@ -34,7 +34,7 @@ export function createKeyStorage(key: Uint8Array) {
         decipher.setAuthTag(record.auth_tag);
         return Buffer.concat([decipher.update(record.ciphertext), decipher.final()]).toString('utf8');
       } catch {
-        throw new StorageError('无法验证上游 API Key 的密文');
+        throw new StorageError('Could not verify the encrypted upstream API key');
       }
     },
   };

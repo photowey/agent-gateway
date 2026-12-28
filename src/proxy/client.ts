@@ -3,8 +3,11 @@ import https from 'node:https';
 import { DEFAULT_TIMEOUT } from '../config/defaults';
 import { stripHeaders } from './headers';
 
-function connectionError(err) {
-  return err.message.startsWith('上游超时') ? err.message : '连接失败 (' + (err.code || '请求异常') + ')';
+class UpstreamTimeoutError extends Error {}
+
+function connectionError(err: unknown) {
+  if (err instanceof UpstreamTimeoutError) return err.message;
+  return 'Connection failed (' + ((err as NodeJS.ErrnoException | undefined)?.code || 'request error') + ')';
 }
 
 function createUpstreamClient(buildTargetUrl) {
@@ -32,7 +35,7 @@ function createUpstreamClient(buildTargetUrl) {
       const req = mod.request(target, {
         method: client.method, headers, agent: agents[target.protocol], signal,
       });
-      const expire = () => req.destroy(new Error('上游超时 (' + timeout + 'ms)'));
+      const expire = () => req.destroy(new UpstreamTimeoutError('Upstream timed out (' + timeout + 'ms)'));
       // Use a deadline before response headers to cover DNS and connection setup, then time socket inactivity.
       const timer = setTimeout(expire, timeout);
       req.once('error', err => {

@@ -36,11 +36,11 @@ export default function linux(action, { env, serverPath, running }) {
   const previous = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
   if (previous === null && action !== 'install') return null;
   if (previous !== null && !previous.startsWith(marker + '\n')) {
-    throw new Error('同名服务由其他程序管理 ' + file);
+    throw new Error('A service with the same name is managed by another program: ' + file);
   }
   const state = systemctl('show', unit, '--property=UnitFileState,ActiveState,FragmentPath');
   const source = /^FragmentPath=(.+)$/m.exec(state)?.[1];
-  if (source && source !== file) throw new Error('同名服务已存在 ' + source);
+  if (source && source !== file) throw new Error('A service with the same name already exists: ' + source);
   const enabled = /^UnitFileState=enabled$/m.test(state);
   const active = /^ActiveState=(active|activating)$/m.test(state);
   const port = Number(/^Environment="AGENT_GATEWAY_CODEX_PORT=(\d+)"$/m.exec(previous || '')?.[1]);

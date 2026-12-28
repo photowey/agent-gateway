@@ -44,7 +44,7 @@ function createApiHandler({ store, client, logger, agent, makeProbe }) {
   function saveUpstream(res, body, previous?) {
     const { error, changes, upstream } = editUpstream(store.current, body, previous);
     if (error) return sendManagementError(res, 400, error, error === 'expectedBoolean' ? 'enabled' : undefined);
-    commit(res, changes, (previous ? '[编辑上游] ' : '[新增上游] ') + upstream.name, { upstream });
+    commit(res, changes, (previous ? '[Upstream edited] ' : '[Upstream added] ') + upstream.name, { upstream });
   }
 
   async function testUpstream(up, res) {
@@ -79,7 +79,7 @@ function createApiHandler({ store, client, logger, agent, makeProbe }) {
     if (method === 'POST' && pathname === '/api/settings') {
       const result = parseSettings(body);
       if ('error' in result) return sendManagementError(res, 400, result.error, result.field);
-      return commit(res, result.changes, '[设置更新]');
+      return commit(res, result.changes, '[Settings updated]');
     }
     if (method === 'POST' && pathname === '/api/upstreams') return saveUpstream(res, body);
 
@@ -91,12 +91,12 @@ function createApiHandler({ store, client, logger, agent, makeProbe }) {
       if (method === 'GET' && action === 'key') return sendJson(res, 200, { api_key: up.api_key ?? '' });
       if (method === 'POST' && action === 'activate') {
         if (!up.enabled) return sendManagementError(res, 400, 'upstreamDisabled');
-        return commit(res, { active: up.id }, '[手动切换] ' + up.name, { active: up.id, name: up.name });
+        return commit(res, { active: up.id }, '[Manual switch] ' + up.name, { active: up.id, name: up.name });
       }
       if (method === 'POST' && action === 'test') return testUpstream(up, res);
       if (method === 'PUT' && !action) return saveUpstream(res, body, up);
       if (method === 'DELETE' && !action) {
-        return commit(res, removeUpstream(config, up), '[删除上游] ' + up.name);
+        return commit(res, removeUpstream(config, up), '[Upstream deleted] ' + up.name);
       }
     }
     sendManagementError(res, 404, 'unknownApi');

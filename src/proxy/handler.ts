@@ -13,7 +13,7 @@ function createProxyHandler({ store, client, logger, prepareBody }) {
     if (!rejected || body.raw === body.original) return response;
 
     // Retry a modified request with the original body at most once per upstream.
-    log('[兼容性] ' + up.name + ' HTTP ' + response.statusCode + '，使用原始请求重试');
+    log('[Compatibility] ' + up.name + ' HTTP ' + response.statusCode + ', retrying with the original request');
     captureUpstreamError(response, up, log, true);
     return client.forwardOnce(up, req, url, body.original, signal);
   }
@@ -22,7 +22,7 @@ function createProxyHandler({ store, client, logger, prepareBody }) {
     store.recordHealth(up);
     // Preserve routing changes the user made while the request was in flight.
     if (isFallback && store.current === route && store.save({ ...route, active: up.id })) {
-      log('[自动切换] 活跃上游切换为 ' + up.name);
+      log('[Auto switch] Active upstream changed to ' + up.name);
     }
   }
 
@@ -31,7 +31,7 @@ function createProxyHandler({ store, client, logger, prepareBody }) {
     const candidates = candidatesFor(route);
     if (!candidates.length) {
       return sendError(res, 503, route.mode === 'manual'
-        ? '手动模式下请先选择一个已启用的中转站' : '没有可用上游，请先添加并启用中转站');
+        ? 'Select an enabled upstream in manual mode' : 'No upstream available. Add and enable an upstream first.');
     }
 
     const body = prepareBody(req, url, raw, route);
@@ -42,17 +42,17 @@ function createProxyHandler({ store, client, logger, prepareBody }) {
     res.once('close', () => {
       if (!res.writableFinished && !upstreamInterrupted) {
         controller.abort();
-        log('[客户端断开] 已取消上游请求');
+        log('[Client disconnected] Upstream request canceled');
       }
     });
 
-    let lastError = '没有可用上游';
+    let lastError = 'No upstream available';
     const available = up => canRetry(store.current, up);
     for (const [idx, up] of candidates.entries()) {
       if (signal.aborted || res.destroyed) return;
       if (idx > 0 && !available(up)) continue;
       const start = Date.now();
-      log('[转发] ' + up.name + (idx ? ' [故障转移 #' + idx + ']' : '') + ' | ' + body.summary);
+      log('[Forwarded] ' + up.name + (idx ? ' [Failover #' + idx + ']' : '') + ' | ' + body.summary);
 
       let upRes;
       try {
@@ -84,17 +84,17 @@ function createProxyHandler({ store, client, logger, prepareBody }) {
       } catch (err) {
         // Once relaying starts, avoid replaying the request or appending a JSON error to the SSE stream.
         if (!signal.aborted && status < 500) {
-          store.recordHealth(up, '上游中断 (' + ((err as NodeJS.ErrnoException).code || '响应异常') + ')');
+          store.recordHealth(up, 'Upstream interrupted (' + ((err as NodeJS.ErrnoException).code || 'response error') + ')');
         }
         if (!res.destroyed) res.destroy();
         return;
       }
-      log('[完成] ' + up.name + ' ' + status + ' 首包=' + firstByte + 'ms 总计=' + (Date.now() - start) + 'ms' + formatUsage(usage));
-      if (usage.failed && status < 500) store.recordHealth(up, 'SSE 返回失败事件');
+      log('[Completed] ' + up.name + ' ' + status + ' first_byte=' + firstByte + 'ms total=' + (Date.now() - start) + 'ms' + formatUsage(usage));
+      if (usage.failed && status < 500) store.recordHealth(up, 'SSE stream returned a failure event');
       else if (status >= 200 && status < 300) recordSuccess(up, route, idx > 0);
       return;
     }
-    sendError(res, 502, (route.mode === 'manual' ? '手动模式，当前上游不可用' : '上游不可用') + '，' + lastError);
+    sendError(res, 502, (route.mode === 'manual' ? 'The active upstream is unavailable in manual mode' : 'Upstream unavailable') + ': ' + lastError);
   };
 }
 

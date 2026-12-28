@@ -4,7 +4,9 @@ export type StatsRange = '1h' | '24h';
 
 const MINUTE = 60_000;
 // Match the final relay record so retries and diagnostics do not inflate the totals.
-const completion = /^\[完成\] (.+) ([1-5]\d{2}) 首包=(\d+)ms 总计=(\d+)ms(?: \| .*)?$/;
+const completion = /^\[Completed\] (.+) ([1-5]\d{2}) first_byte=(\d+)ms total=(\d+)ms(?: \| .*)?$/;
+// Rotated logs can contain records written by older releases.
+const legacyCompletion = /^\[完成\] (.+) ([1-5]\d{2}) 首包=(\d+)ms 总计=(\d+)ms(?: \| .*)?$/;
 
 export function summarizeRequests(entries: LogEntry[], range: StatsRange, now = Date.now()) {
   const bucketMinutes = range === '1h' ? 5 : 60;
@@ -26,7 +28,7 @@ export function summarizeRequests(entries: LogEntry[], range: StatsRange, now = 
   let durationMs = 0;
 
   for (const entry of entries) {
-    const match = completion.exec(entry.msg);
+    const match = completion.exec(entry.msg) ?? legacyCompletion.exec(entry.msg);
     if (!match) continue;
     const timestamp = Date.parse(entry.time.replace(' ', 'T'));
     if (!(timestamp >= start && timestamp < end)) continue;

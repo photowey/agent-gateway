@@ -17,7 +17,7 @@ function resolveEnvironment(env = process.env, home = os.homedir(), paths = path
     paths.join(AGENT_GATEWAY_CODEX_HOME, 'app.db'));
   const AGENT_GATEWAY_CODEX_PORT = env.AGENT_GATEWAY_CODEX_PORT || '8899';
   if (!/^\d+$/.test(AGENT_GATEWAY_CODEX_PORT) || Number(AGENT_GATEWAY_CODEX_PORT) > 65535) {
-    throw new Error('AGENT_GATEWAY_CODEX_PORT 必须是 0 至 65535 之间的整数');
+    throw new Error('AGENT_GATEWAY_CODEX_PORT must be an integer between 0 and 65535');
   }
   return {
     AGENT_GATEWAY_HOME, AGENT_GATEWAY_CODEX_HOME, AGENT_GATEWAY_CODEX_CONFIG,

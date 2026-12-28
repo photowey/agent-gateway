@@ -55,13 +55,14 @@ function createGateway({
 
   server.on('listening', () => {
     const active = store.current.upstreams.find(up => up.id === store.current.active);
-    logger.log('启动完成。当前活跃上游 ' + (active ? active.name : '未设置，请打开管理界面添加或选择'));
+    logger.log(active ? 'Gateway started. Active upstream: ' + active.name
+      : 'Gateway started. Add or select an upstream in the dashboard.');
     const bound = server.address();
     if (bound && typeof bound !== 'string') {
       const address = 'http://' + HOST + ':' + bound.port;
-      logger.log('管理界面:  ' + address);
-      logger.log('API 代理:  ' + address + '/v1');
-      logger.log('配置保存:  ' + dbPath);
+      logger.log('Dashboard: ' + address);
+      logger.log('Proxy API: ' + address + '/v1');
+      logger.log('Configuration database: ' + dbPath);
     }
   });
   server.once('close', () => {

@@ -1,7 +1,7 @@
 {
   "name": "@happycoding-ai/agent-gateway",
-  "version": "0.1.0",
-  "description": "Agent Gateway 轻量级本地多上游网关，支持 Windows、Linux 和 macOS",
+  "version": "0.2.0",
+  "description": "Lightweight local gateway for routing Codex requests to multiple upstreams on Linux, macOS, and Windows.",
   "type": "commonjs",
   "main": "src/app.js",
   "types": "types/app.d.ts",

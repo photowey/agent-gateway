@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFile } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import { randomBytes, scryptSync } from 'node:crypto';
 import { once } from 'node:events';
 import { DatabaseSync } from 'node:sqlite';
@@ -39,6 +39,75 @@ function close(server: ReturnType<typeof createGateway>) {
     server.closeAllConnections();
   });
 }
+
+function runImport(input: ReturnType<typeof fixture>, ...args: string[]) {
+  const cli = path.join(__dirname, '../scripts/gateway-cli.js');
+  return spawnSync(process.execPath, [cli, 'import', ...args], {
+    cwd: input.home, encoding: 'utf8', timeout: 10000,
+    env: {
+      ...process.env, AGENT_GATEWAY_HOME: input.home, AGENT_GATEWAY_CODEX_HOME: input.home,
+      AGENT_GATEWAY_CODEX_CONFIG: input.configPath, AGENT_GATEWAY_CODEX_DB: input.dbPath, AGENT_GATEWAY_CODEX_PORT: '0',
+    },
+  });
+}
+
+test('The CLI imports a legacy JSON directory once into the postinstall-provisioned database', t => {
+  const input = fixture(t);
+  const relativeSource = path.join('old runtime', 'config.json');
+  const source = path.join(input.home, relativeSource);
+  fs.mkdirSync(path.dirname(source));
+  fs.renameSync(input.configPath, source);
+  const salt = randomBytes(16).toString('hex');
+  const hash = scryptSync('fixture-cli-password', salt, 64).toString('hex');
+  const authPath = path.join(path.dirname(source), 'web-auth.json');
+  const credentials = JSON.stringify({ salt, hash });
+  fs.writeFileSync(authPath, credentials);
+  provisionGatewayMasterKey(input);
+  const keyFile = fs.readFileSync(input.keyDb);
+
+  const imported = runImport(input, relativeSource);
+  assert.equal(imported.status, 0, imported.stderr);
+  assert.match(imported.stdout, /Imported/);
+  assert.match(imported.stdout, /app\.db/);
+  assert.deepEqual(query(input.dbPath, 'SELECT id FROM upstreams ORDER BY sort_order'), [{ id: 'first' }, { id: 'second' }]);
+  assert.deepEqual(query(input.dbPath, 'SELECT active_upstream_id, log_limit FROM gateway_settings'),
+    [{ active_upstream_id: 'second', log_limit: 77 }]);
+  assert.deepEqual(query(input.dbPath, 'SELECT upstream_id FROM upstream_api_keys'), [{ upstream_id: 'second' }]);
+  assert.deepEqual(query(input.dbPath, 'SELECT password_hash_hex FROM web_credentials'), [{ password_hash_hex: hash }]);
+  assert.deepEqual(fs.readFileSync(input.keyDb), keyFile);
+  assert.doesNotMatch(fs.readFileSync(input.dbPath).toString('latin1'), /fixture-upstream-secret/);
+  assert.equal(fs.readFileSync(source, 'utf8'), input.config);
+  assert.equal(fs.readFileSync(authPath, 'utf8'), credentials);
+
+  const database = fs.readFileSync(input.dbPath);
+  fs.writeFileSync(source, JSON.stringify({ upstreams: [], log_limit: 10 }));
+  const repeated = runImport(input, relativeSource);
+  assert.equal(repeated.status, 1, repeated.stderr);
+  assert.match(repeated.stderr, /already initialized/i);
+  assert.deepEqual(fs.readFileSync(input.dbPath), database);
+});
+
+test('The CLI requires a valid JSON source and can retry with the default path', t => {
+  const input = fixture(t);
+  provisionGatewayMasterKey(input);
+  fs.unlinkSync(input.configPath);
+
+  const missing = runImport(input);
+  assert.equal(missing.status, 1, missing.stderr);
+  assert.match(missing.stderr, /not found/i);
+
+  fs.writeFileSync(input.configPath, '{"api_key":"fixture-invalid-secret",');
+  const malformed = runImport(input);
+  assert.equal(malformed.status, 1, malformed.stderr);
+  assert.match(malformed.stderr, /Configuration read failed/);
+  assert.doesNotMatch(malformed.stderr, /fixture-invalid-secret/);
+  assert.deepEqual(query(input.dbPath, 'PRAGMA user_version'), [{ user_version: 0 }]);
+
+  fs.writeFileSync(input.configPath, input.config);
+  const recovered = runImport(input);
+  assert.equal(recovered.status, 0, recovered.stderr);
+  assert.deepEqual(query(input.dbPath, 'SELECT uses_default_password FROM web_credentials'), [{ uses_default_password: 1 }]);
+});
 
 test('SQLite imports ordered upstreams, encrypted keys and the existing Web password once', async t => {
   const input = fixture(t);
@@ -144,7 +213,7 @@ test('Malformed legacy credentials leave the schema and both JSON files intact',
   fs.writeFileSync(authPath, content);
   assert.throws(() => createGateway(input), err => {
     assert.ok(err instanceof Error);
-    assert.match(err.message, /配置读取失败/);
+    assert.match(err.message, /Configuration read failed/);
     assert.doesNotMatch(err.message, /fixture-private-data/);
     return true;
   });
